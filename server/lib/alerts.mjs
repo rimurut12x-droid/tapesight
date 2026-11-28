@@ -136,7 +136,7 @@ export function createAlerts({ now = Date.now, price, market, onAlert = () => {}
     resolve,
     watch(raw) {
       const coin = resolve(raw);
-      if (!coin) throw new Error(`unknown coin ${norm(raw)}`);
+      if (!coin) throw new Error(price("BTC") > 0 ? `unknown coin ${norm(raw)}` : "market data is not loaded yet, try again in a minute");
       watch.add(coin); save(); return coin;
     },
     unwatch(raw) {
@@ -146,7 +146,7 @@ export function createAlerts({ now = Date.now, price, market, onAlert = () => {}
     setHot(on) { hot = Boolean(on); save(); return hot; },
     addLevel(raw, dir, px) {
       const coin = resolve(raw);
-      if (!coin) throw new Error(`unknown coin ${norm(raw)}`);
+      if (!coin) throw new Error(price("BTC") > 0 ? `unknown coin ${norm(raw)}` : "market data is not loaded yet, try again in a minute");
       if (dir !== 'above' && dir !== 'below') throw new Error('direction must be above or below');
       if (!(px > 0)) throw new Error('price must be a positive number');
       const lv = { id: `l${++seq}`, coin, dir, px };
