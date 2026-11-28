@@ -1,0 +1,11 @@
+{
+  "name": "callsight",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "desk": "node --env-file-if-exists=.env server/server.mjs",
+    "test": "node --test server/test/ app/test/",
+    "app": "npm --prefix app run dev",
+    "simulate": "npm --prefix app run simulate"
+  }
+}
