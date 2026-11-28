@@ -31,10 +31,12 @@ test('pumps are counted separately from dumps', () => {
   assert.equal(up.reversed, 1);
 });
 
-test('threshold rounds down to half a percent, never below 1%', () => {
+test('threshold rounds down to a quarter percent, never below 0.25%', () => {
   assert.equal(thresholdFor(-2.14), 2);
   assert.equal(thresholdFor(1.74), 1.5);
-  assert.equal(thresholdFor(0.6), 1);
+  assert.equal(thresholdFor(0.6), 0.5);
+  assert.equal(thresholdFor(0.31), 0.25);
+  assert.equal(thresholdFor(0.1), 0.25);
 });
 
 test('history line reads like a trader would say it', () => {

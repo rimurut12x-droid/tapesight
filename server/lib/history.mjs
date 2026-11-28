@@ -29,9 +29,9 @@ export function similarMoves(candles, { dir, movePct, windowBars = 1, aheadBars 
   };
 }
 
-// The threshold rounds the move down to the nearest half percent.
+// The threshold rounds the move down to the nearest quarter percent.
 export function thresholdFor(movePct) {
-  return Math.max(1, Math.floor(Math.abs(movePct) * 2) / 2);
+  return Math.max(0.25, Math.floor(Math.abs(movePct) * 4) / 4);
 }
 
 export function historyLine({ dir, threshold, days, stats }) {
