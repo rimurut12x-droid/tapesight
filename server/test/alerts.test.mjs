@@ -86,7 +86,7 @@ test('a price level fires once and is removed', () => {
   px.BTC = 101200;
   run(30_000);
   assert.equal(fired.length, 1);
-  assert.match(fired[0].title, /BTC crossed above 101,000/);
+  assert.match(fired[0].title, /BTC crossed above \$101,000/);
   assert.equal(saved().levels.length, 0);
   run(MIN);
   assert.equal(fired.length, 1);

@@ -20,7 +20,8 @@ export const COOLDOWN = { move: 15 * MIN, funding: 4 * HOUR, oi: 30 * MIN, level
 const HISTORY_MS = 20 * MIN;
 const MIN_OI_USD = 1e6;
 
-const fmtPx = (n) => (n >= 1000 ? Math.round(n).toLocaleString('en-US') : n >= 1 ? n.toFixed(2) : n.toPrecision(4));
+// Prices are US dollars; the $ makes that explicit everywhere they show.
+const fmtPx = (n) => `$${n >= 1000 ? Math.round(n).toLocaleString('en-US') : n >= 1 ? n.toFixed(2) : n.toPrecision(4)}`;
 const fmtPct = (p) => `${p >= 0 ? '+' : ''}${p.toFixed(1)}%`;
 const fmtUsdShort = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(0)}M` : `$${Math.round(n / 1e3)}K`);
 

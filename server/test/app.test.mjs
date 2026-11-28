@@ -146,7 +146,7 @@ test('watchlist commands work from Telegram for the owner only', async () => {
   assert.match(sent.at(-1).text, /\+ZEC/);
   assert.match(sent.at(-1).text, /Watching: BTC, ETH, SOL, HYPE, ZEC/);
   await h.onCommand({ chatId: 42, text: '/alert BTC above 105k' });
-  assert.match(sent.at(-1).text, /BTC above 105000/);
+  assert.match(sent.at(-1).text, /BTC above \$105,000/);
   await h.onCommand({ chatId: 42, text: '/unwatch SOL' });
   assert.match(sent.at(-1).text, /Watching: BTC, ETH, HYPE, ZEC/);
   const before = sent.length;

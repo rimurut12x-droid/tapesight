@@ -1,7 +1,8 @@
 import { parseSignal } from './parse.mjs';
 
 const fmtUsd = (n) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`;
-const fmtPx = (n) => (n >= 1000 ? Math.round(n).toLocaleString('en-US') : n >= 1 ? n.toFixed(2) : n.toPrecision(4));
+// Prices are US dollars; the $ makes that explicit everywhere they show.
+const fmtPx = (n) => `$${n >= 1000 ? Math.round(n).toLocaleString('en-US') : n >= 1 ? n.toFixed(2) : n.toPrecision(4)}`;
 
 export function receiptFor(ev) {
   if (ev.type === 'open') {
@@ -133,7 +134,7 @@ export function createHandler({ desk, prices, scorecard = null, alerts = null, m
     const st = alerts.state();
     const lines = [`Watching: ${st.watch.join(', ') || 'nothing'}`];
     lines.push(`Hot layer: ${st.hot ? `on (${st.hotCoins.length} more coins)` : 'off'}`);
-    lines.push(st.levels.length ? `Levels:\n${st.levels.map((l) => `  ${l.id}: ${l.coin} ${l.dir} ${l.px}`).join('\n')}` : 'Levels: none');
+    lines.push(st.levels.length ? `Levels:\n${st.levels.map((l) => `  ${l.id}: ${l.coin} ${l.dir} ${fmtPx(l.px)}`).join('\n')}` : 'Levels: none');
     if (st.muted.length) lines.push(`Muted: ${st.muted.map((m) => `${m.coin} until ${new Date(m.until).toISOString().slice(11, 16)} UTC`).join(', ')}`);
     return lines.join('\n');
   }
@@ -153,7 +154,7 @@ export function createHandler({ desk, prices, scorecard = null, alerts = null, m
       const [coin, dir, raw] = args;
       const px = Number(String(raw ?? '').replace(/,/g, '').replace(/k$/i, '000'));
       if (!coin || !dir || !raw) return 'Usage: /alert BTC above 100000';
-      try { const lv = alerts.addLevel(coin, dir.toLowerCase(), px); return `Set ${lv.id}: ${lv.coin} ${lv.dir} ${lv.px}. Fires once.`; } catch (err) { return err.message; }
+      try { const lv = alerts.addLevel(coin, dir.toLowerCase(), px); return `Set ${lv.id}: ${lv.coin} ${lv.dir} ${fmtPx(lv.px)}. Fires once.`; } catch (err) { return err.message; }
     }
     if (cmd === '/unalert') return alerts.removeLevel(args[0]) ? `Removed ${args[0]}.` : 'No such level. /list shows ids.';
     if (cmd === '/hot') {

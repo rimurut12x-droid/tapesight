@@ -97,7 +97,7 @@ async function act(type: string, id: string, mult?: number, side?: string) {
     const body = await r.json()
     if (!r.ok) return toast(`× ${body.error ?? 'failed'}`)
     const p = body.result
-    if (type === 'copy') toast(`● PAPER TRADE OPEN\n${p.coin} ${p.side.toUpperCase()} $${p.notional.toFixed(0)}\n@ ${p.entry.toLocaleString('en-US')}${desk?.feeds?.paired ? '\nreceipt sent to Telegram' : ''}`)
+    if (type === 'copy') toast(`● PAPER TRADE OPEN\n${p.coin} ${p.side.toUpperCase()} $${p.notional.toFixed(0)}\n@ $${p.entry.toLocaleString('en-US')}${desk?.feeds?.paired ? '\nreceipt sent to Telegram' : ''}`)
     else if (type === 'close') toast(`● CLOSED ${p.coin}\n${p.pnl >= 0 ? '+' : '-'}$${Math.abs(p.pnl).toFixed(2)}`)
     else if (type === 'mute') toast(`${p.coin} muted for 1h`, 1200)
     else toast('dismissed', 800)
