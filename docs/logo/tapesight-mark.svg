@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- TapeSight mark: a T made of a ticker tape bar and one candlestick,
+       inside a lens. The endless tape, read as one clear signal. -->
+  <rect width="1024" height="1024" fill="#111111"/>
+  <!-- lens -->
+  <circle cx="512" cy="512" r="330" fill="none" stroke="#F2EAD8" stroke-width="22"/>
+  <!-- candlestick: the stem of the T -->
+  <rect x="505" y="372" width="14" height="40" fill="#FEF991"/>
+  <rect x="464" y="404" width="96" height="248" rx="10" fill="#FEF991"/>
+  <rect x="505" y="644" width="14" height="92" rx="7" fill="#FEF991"/>
+  <!-- ticker tape: the bar of the T, with punched holes -->
+  <rect x="312" y="292" width="400" height="84" rx="8" fill="#F2EAD8"/>
+  <g fill="#111111">
+    <circle cx="352" cy="334" r="11"/><circle cx="392" cy="334" r="11"/><circle cx="432" cy="334" r="11"/>
+    <circle cx="472" cy="334" r="11"/><circle cx="512" cy="334" r="11"/><circle cx="552" cy="334" r="11"/>
+    <circle cx="592" cy="334" r="11"/><circle cx="632" cy="334" r="11"/><circle cx="672" cy="334" r="11"/>
+  </g>
+</svg>

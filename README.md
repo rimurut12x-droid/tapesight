@@ -1,3 +1,5 @@
+<img src="docs/logo/tapesight-mark.png" alt="TapeSight" width="120" align="right" />
+
 # TapeSight
 
 **Read the tape at a glance.** Crypto market alerts on Even Realities G2 glasses that tell you what happened, who is behind it, and what usually comes next. Paper trading only.
