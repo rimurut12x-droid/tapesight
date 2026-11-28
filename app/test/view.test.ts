@@ -92,8 +92,11 @@ test('the idle screen lists the top callers', () => {
 
 const alertSig = {
   id: 's9', coin: 'BTC', side: null, entry: null, sl: null, tp: [], source: 'TapeSight', receivedAt: 995_000, mark: 98000,
-  alert: { id: 'a1', kind: 'move' as const, coin: 'BTC', tier: 'watch', px: 98000, dir: -1, title: 'BTC -2.0% in 5m', detail: 'now 98,000 · 24h -3.1%' },
-  ctx: { funding: 0.0000125, oiUsd: 2.1e9, prevDayPx: 101000 },
+  alert: {
+    id: 'a1', kind: 'move' as const, coin: 'BTC', tier: 'watch', px: 98000, dir: -1, title: 'BTC -2.0% in 5m', detail: 'Now $98,000 · 24h -3.1%',
+    read: 'Longs getting liquidated · OI -4.2%', history: '15d: 9 dumps 2%+ · bounced 6/9 · avg +0.4% 1h later',
+  },
+  ctx: { funding: 0.0000125, oiUsd: 2.1e9, prevDayPx: 101000, fundingLine: 'Funding +0.0100%/8h · longs pay shorts' },
 }
 
 test('an alert shows the move with context, and DISMISS is the default', () => {
@@ -102,8 +105,11 @@ test('an alert shows the move with context, and DISMISS is the default', () => {
   const v = render(s, ui)
   assert.match(v.head, /^TAPESIGHT/)
   assert.match(v.body, /^BTC -2\.0% in 5m {3}· 5s/)
-  assert.match(v.body, /now 98,000 · 24h -3\.1%/)
-  assert.match(v.body, /funding \+0\.0013%\/h {4}OI \$2\.1B/)
+  const lines = v.body.split('\n')
+  assert.equal(lines[1], 'Longs getting liquidated · OI -4.2%')
+  assert.equal(lines[2], '15d: 9 dumps 2%+ · bounced 6/9 · avg +0.4% 1h later')
+  assert.equal(lines[3], 'Funding +0.0100%/8h · longs pay shorts')
+  assert.equal(lines[4], 'Now $98,000 · 24h -3.1% · OI $2.1B')
   assert.match(v.foot, /▶ DISMISS/)
   const [, intent] = onInput(s, ui, 'tap')
   assert.deepEqual(intent, { kind: 'act', type: 'skip', id: 's9', mult: 0 })

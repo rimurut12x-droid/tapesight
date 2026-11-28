@@ -25,7 +25,24 @@ const fmtPx = (n) => `$${n >= 1000 ? Math.round(n).toLocaleString('en-US') : n >
 const fmtPct = (p) => `${p >= 0 ? '+' : ''}${p.toFixed(1)}%`;
 const fmtUsdShort = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(0)}M` : `$${Math.round(n / 1e3)}K`);
 
-export function createAlerts({ now = Date.now, price, market, onAlert = () => {}, onChange = () => {}, initial = {} } = {}) {
+// Reads who is behind a move from price vs open interest, in trader terms.
+export function tapeRead(pricePct, oiPct) {
+  if (oiPct == null) return null;
+  const oi = `OI ${fmtPct(oiPct)}`;
+  if (Math.abs(oiPct) < 0.3) return `Spot-led move, no new leverage · ${oi}`;
+  if (pricePct >= 0) return oiPct > 0 ? `Fresh longs piling in · ${oi}` : `Shorts getting squeezed · ${oi}`;
+  return oiPct > 0 ? `Fresh shorts piling in · ${oi}` : `Longs getting liquidated · ${oi}`;
+}
+
+// Funding quoted per 8h like most venues; Hyperliquid pays it hourly.
+export function fundingRead(hourly) {
+  const per8h = hourly * 8 * 100;
+  const who = hourly >= 0 ? 'longs pay shorts' : 'shorts pay longs';
+  const crowded = Math.abs(per8h) >= 0.05 ? ` · ${hourly >= 0 ? 'longs' : 'shorts'} crowded` : '';
+  return `Funding ${per8h >= 0 ? '+' : ''}${per8h.toFixed(4)}%/8h · ${who}${crowded}`;
+}
+
+export function createAlerts({ now = Date.now, price, market, rules = RULES, onAlert = () => {}, onChange = () => {}, initial = {} } = {}) {
   const watch = new Set(initial.watch ?? DEFAULT_WATCH);
   let hot = Boolean(initial.hot);
   let levels = [...(initial.levels ?? [])];
@@ -76,7 +93,7 @@ export function createAlerts({ now = Date.now, price, market, onAlert = () => {}
     for (const [coin, tier] of tiers()) {
       const px = price(coin);
       if (!(px > 0)) continue;
-      const rule = RULES[tier];
+      const rule = rules[tier];
       const ctx = market.ctx(coin);
       push(pxHist, coin, px, t);
       if (ctx) push(oiHist, coin, ctx.oiUsd, t);
@@ -87,7 +104,13 @@ export function createAlerts({ now = Date.now, price, market, onAlert = () => {}
       if (old) {
         const pct = ((px - old) / old) * 100;
         if (Math.abs(pct) >= rule.movePct) {
-          fired.push(fire('move', coin, { tier, px, dir: Math.sign(pct), title: `${coin} ${fmtPct(pct)} in ${rule.moveWindowMs / MIN}m`, detail: `now ${fmtPx(px)}${dayTxt}` }));
+          const oiOld = ago(oiHist, coin, rule.moveWindowMs, t);
+          const oiPct = ctx && oiOld ? ((ctx.oiUsd - oiOld) / oiOld) * 100 : null;
+          fired.push(fire('move', coin, {
+            tier, px, dir: Math.sign(pct), movePct: pct, windowMin: rule.moveWindowMs / MIN,
+            title: `${coin} ${fmtPct(pct)} in ${rule.moveWindowMs / MIN}m`, detail: `Now ${fmtPx(px)}${dayTxt}`,
+            read: tapeRead(pct, oiPct),
+          }));
         }
       }
 
@@ -95,8 +118,9 @@ export function createAlerts({ now = Date.now, price, market, onAlert = () => {}
         const longsPay = ctx.funding > 0;
         fired.push(fire('funding', coin, {
           tier, px, dir: longsPay ? -1 : 1,
-          title: `${coin} funding ${ctx.funding >= 0 ? '+' : ''}${(ctx.funding * 100).toFixed(3)}%/h`,
-          detail: `${longsPay ? 'longs' : 'shorts'} crowded · ${Math.round(ctx.funding * 24 * 365 * 100)}% APR`,
+          title: `${coin} funding ${ctx.funding >= 0 ? '+' : ''}${(ctx.funding * 800).toFixed(3)}%/8h`,
+          detail: `${longsPay ? 'Longs' : 'Shorts'} crowded, ${longsPay ? 'longs pay shorts' : 'shorts pay longs'} · ${Math.round(ctx.funding * 24 * 365 * 100)}% APR`,
+          read: `Squeeze risk: ${longsPay ? 'a dip can flush longs' : 'a pop can squeeze shorts'}`,
         }));
       }
 
@@ -106,7 +130,7 @@ export function createAlerts({ now = Date.now, price, market, onAlert = () => {}
         const pxOld = ago(pxHist, coin, rule.oiWindowMs, t);
         const pxMove = pxOld ? ((px - pxOld) / pxOld) * 100 : 0;
         if (pct >= rule.oiPct) {
-          fired.push(fire('oi', coin, { tier, px, dir: Math.sign(pxMove), title: `${coin} open interest ${fmtPct(pct)} in ${rule.oiWindowMs / MIN}m`, detail: `OI ${fmtUsdShort(ctx.oiUsd)} · price ${fmtPct(pxMove)}` }));
+          fired.push(fire('oi', coin, { tier, px, dir: Math.sign(pxMove), title: `${coin} open interest ${fmtPct(pct)} in ${rule.oiWindowMs / MIN}m`, detail: `OI ${fmtUsdShort(ctx.oiUsd)} · price ${fmtPct(pxMove)}`, read: tapeRead(pxMove, pct) }));
         }
       }
     }
@@ -117,7 +141,7 @@ export function createAlerts({ now = Date.now, price, market, onAlert = () => {}
       const px = price(lv.coin);
       const crossed = px > 0 && (lv.dir === 'above' ? px >= lv.px : px <= lv.px);
       if (!crossed) { keep.push(lv); continue; }
-      fired.push(fire('level', lv.coin, { tier: 'level', px, dir: lv.dir === 'above' ? 1 : -1, title: `${lv.coin} crossed ${lv.dir} ${fmtPx(lv.px)}`, detail: `now ${fmtPx(px)}` }));
+      fired.push(fire('level', lv.coin, { tier: 'level', px, dir: lv.dir === 'above' ? 1 : -1, title: `${lv.coin} crossed ${lv.dir} ${fmtPx(lv.px)}`, detail: `Now ${fmtPx(px)}` }));
     }
     if (keep.length !== levels.length) { levels = keep; save(); }
     return fired.filter(Boolean);

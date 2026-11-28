@@ -64,8 +64,9 @@ test('extreme funding says which side is crowded', () => {
   const { fired, run } = rig({ ctx: { ETH: { funding: 0.0002, oiUsd: 5e8, prevDayPx: 3000 } } });
   run(30_000);
   assert.equal(fired.length, 1);
-  assert.match(fired[0].title, /ETH funding \+0\.020%\/h/);
-  assert.match(fired[0].detail, /longs crowded/);
+  assert.match(fired[0].title, /ETH funding \+0\.160%\/8h/);
+  assert.match(fired[0].detail, /Longs crowded, longs pay shorts/);
+  assert.match(fired[0].read, /dip can flush longs/);
 });
 
 test('an open interest jump fires', () => {
@@ -109,4 +110,25 @@ test('watch resolves tickers, rejects unknown ones, and persists', () => {
   assert.equal(alerts.unwatch('SOL'), 'SOL');
   assert.deepEqual(saved().watch, ['BTC', 'ETH', 'HYPE', 'ZEC', 'kPEPE']);
   assert.throws(() => alerts.addLevel('BTC', 'sideways', 1), /above or below/);
+});
+
+test('tape read names who is behind the move', async () => {
+  const { tapeRead, fundingRead } = await import('../lib/alerts.mjs');
+  assert.equal(tapeRead(2, 3), 'Fresh longs piling in · OI +3.0%');
+  assert.equal(tapeRead(2, -3), 'Shorts getting squeezed · OI -3.0%');
+  assert.equal(tapeRead(-2, 3), 'Fresh shorts piling in · OI +3.0%');
+  assert.equal(tapeRead(-2, -4.2), 'Longs getting liquidated · OI -4.2%');
+  assert.equal(tapeRead(-2, 0.1), 'Spot-led move, no new leverage · OI +0.1%');
+  assert.equal(tapeRead(-2, null), null);
+  assert.equal(fundingRead(-0.0000125), 'Funding -0.0100%/8h · shorts pay longs');
+  assert.equal(fundingRead(0.0001), 'Funding +0.0800%/8h · longs pay shorts · longs crowded');
+});
+
+test('a move alert carries the tape read from open interest over the same window', () => {
+  const { px, ctxs, fired, run } = rig({ ctx: { BTC: { funding: 0, oiUsd: 2e9, prevDayPx: 100000 } } });
+  run(6 * MIN);
+  px.BTC = 98000;
+  ctxs.BTC = { ...ctxs.BTC, oiUsd: 1.9e9 };
+  run(30_000);
+  assert.equal(fired[0].read, 'Longs getting liquidated · OI -5.0%');
 });

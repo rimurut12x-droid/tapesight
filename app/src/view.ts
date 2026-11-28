@@ -2,11 +2,11 @@
 // Kept free of SDK calls so it can be unit-tested and mirrored on the phone.
 
 export type Caller = { source: string; resolved: number; wins: number; sumR: number; verdict: 'unproven' | 'profitable' | 'losing'; line: string }
-export type Alert = { id: string; kind: 'move' | 'funding' | 'oi' | 'level'; coin: string; tier: string; px: number; dir: number; title: string; detail: string }
+export type Alert = { id: string; kind: 'move' | 'funding' | 'oi' | 'level'; coin: string; tier: string; px: number; dir: number; title: string; detail: string; read?: string | null; history?: string | null }
 export type Signal = {
   id: string; coin: string; side: 'long' | 'short' | null; entry: number | null; sl: number | null; tp: number[]
   source: string; receivedAt: number; mark: number | null; caller?: Caller
-  alert?: Alert; ctx?: { funding: number; oiUsd: number; prevDayPx: number }
+  alert?: Alert; ctx?: { funding: number; oiUsd: number; prevDayPx: number; fundingLine?: string }
 }
 export type Watch = { watch: string[]; hot: boolean; hotCoins: string[]; levels: { id: string; coin: string; dir: string; px: number }[] }
 export type Position = {
@@ -63,12 +63,13 @@ export function render(s: DeskState | null, ui: Ui): { head: string; body: strin
     const c = s.pending
     const a = c.alert as Alert
     const more = s.pendingCount > 1 ? `   +${s.pendingCount - 1} more` : ''
-    const lines = [
-      `${a.title}   · ${ago(s.now - c.receivedAt)}${more}`,
-      a.kind === 'move' || a.kind === 'level' ? a.detail : `${a.detail} · now ${px(c.mark)}`,
-    ]
-    if (c.ctx) lines.push(`funding ${c.ctx.funding >= 0 ? '+' : ''}${(c.ctx.funding * 100).toFixed(4)}%/h    OI ${usdShort(c.ctx.oiUsd)}`)
-    lines.push('', 'paper trade: 1.5% stop · 3% target')
+    // What happened, who is behind it, what usually follows, then context.
+    const lines = [`${a.title}   · ${ago(s.now - c.receivedAt)}${more}`]
+    if (a.read) lines.push(a.read)
+    if (a.history) lines.push(a.history)
+    if (c.ctx?.fundingLine) lines.push(c.ctx.fundingLine)
+    const now = a.kind === 'move' || a.kind === 'level' ? a.detail : `${a.detail} · now ${px(c.mark)}`
+    lines.push(c.ctx ? `${now} · OI ${usdShort(c.ctx.oiUsd)}` : now)
     return { head, body: lines.join('\n'), foot: row(ALERT_ACTIONS.map((x) => x.label), ui.cursor) }
   }
 

@@ -1,4 +1,5 @@
 import { parseSignal } from './parse.mjs';
+import { fundingRead } from './alerts.mjs';
 
 const fmtUsd = (n) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`;
 // Prices are US dollars; the $ makes that explicit everywhere they show.
@@ -56,8 +57,16 @@ export function demoCall(coin, px, side = Math.random() < 0.5 ? 'long' : 'short'
 
 export const ALERT_TTL_MS = 5 * 60_000;
 
+const usdShort = (n) => (n >= 1e9 ? `$${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(0)}M` : `$${Math.round(n / 1e3)}K`);
+
+// The channel post: what happened, who is behind it, what usually follows.
 export function alertText(a) {
-  return `⚡ ${a.title}\n${a.detail}`;
+  const lines = [`⚡ ${a.title}`];
+  if (a.read) lines.push(a.read);
+  if (a.history) lines.push(a.history);
+  if (a.fundingLine) lines.push(a.fundingLine);
+  lines.push(`${a.detail}${a.oiUsd ? ` · OI ${usdShort(a.oiUsd)}` : ''}`);
+  return lines.join('\n');
 }
 
 export const HELP = [
@@ -73,7 +82,7 @@ export const HELP = [
   'Forward old calls from any channel to score that caller.',
 ].join('\n');
 
-export function createHandler({ desk, prices, scorecard = null, alerts = null, market = null, telegram = null, getOwner, setOwner, demoChannelId = null, alertChannelId = null, log = console, batchMs = 2500 }) {
+export function createHandler({ desk, prices, scorecard = null, alerts = null, market = null, history = null, telegram = null, getOwner, setOwner, demoChannelId = null, alertChannelId = null, log = console, batchMs = 2500 }) {
   const parse = (text) => {
     const known = prices.coins();
     return parseSignal(text, known.size ? { known } : undefined);
@@ -122,8 +131,17 @@ export function createHandler({ desk, prices, scorecard = null, alerts = null, m
 
   // Every alert goes to the glasses queue and out to Telegram: the public
   // alert channel if one is set, otherwise the owner's DM.
+  // The alert shows on the glasses at once; history and funding fill in as
+  // they arrive (the glasses read the same object), then it is posted.
   async function onAlert(a) {
+    const ctx = market?.ctx(a.coin);
+    if (ctx) { a.fundingLine = fundingRead(ctx.funding); a.oiUsd = ctx.oiUsd; }
+    if (history && a.kind === 'move') a.history = 'History: checking 15d of candles…';
     desk.addSignal({ coin: a.coin, side: null, entry: null, sl: null, tp: [], alert: a }, { source: 'TapeSight', chatId: 'alert', messageId: a.id, text: a.title, ttlMs: ALERT_TTL_MS });
+    if (history && a.kind === 'move') {
+      const h = await Promise.race([history.forMove(a), new Promise((r) => setTimeout(() => r(null), 6000))]);
+      a.history = h?.line ?? null;
+    }
     if (!telegram) return;
     const to = alertChannelId || getOwner();
     if (!to) return;
@@ -198,7 +216,11 @@ export function createHandler({ desk, prices, scorecard = null, alerts = null, m
     if (!(px > 0)) throw new Error('no live prices yet');
     const ctx = market?.ctx(c);
     const day = ctx?.prevDayPx ? ((px - ctx.prevDayPx) / ctx.prevDayPx) * 100 : 0;
-    const a = { id: `demo${++demoAlertSeq}`, kind: 'move', coin: c, tier: 'watch', px, dir: -1, at: Date.now(), title: `${c} -1.8% in 5m (demo)`, detail: `now ${fmtPx(px)} · 24h ${day >= 0 ? '+' : ''}${day.toFixed(1)}%` };
+    const a = {
+      id: `demo${++demoAlertSeq}`, kind: 'move', coin: c, tier: 'watch', px, dir: -1, movePct: -1.8, windowMin: 5, at: Date.now(),
+      title: `${c} -1.8% in 5m (demo)`, detail: `Now ${fmtPx(px)} · 24h ${day >= 0 ? '+' : ''}${day.toFixed(1)}%`,
+      read: 'Demo: tape read needs a live move',
+    };
     onAlert(a);
     return a;
   }
@@ -300,7 +322,7 @@ export function createHandler({ desk, prices, scorecard = null, alerts = null, m
     const withLine = (st) => ({ ...st, line: scoreLine(st) });
     if (s.pending?.alert && market) {
       const c = market.ctx(s.pending.coin);
-      if (c) s.pending.ctx = { funding: c.funding, oiUsd: c.oiUsd, prevDayPx: c.prevDayPx };
+      if (c) s.pending.ctx = { funding: c.funding, oiUsd: c.oiUsd, prevDayPx: c.prevDayPx, fundingLine: fundingRead(c.funding) };
     } else if (s.pending && scorecard) s.pending.caller = withLine(scorecard.stats(s.pending.source));
     if (scorecard) s.callers = scorecard.all().slice(0, 5).map(withLine);
     if (alerts) s.watch = alerts.state();

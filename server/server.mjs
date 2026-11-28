@@ -6,12 +6,19 @@ import { createTelegram } from './lib/telegram.mjs';
 import { createHandler, receiptFor } from './lib/app.mjs';
 import { createScorecard, hyperliquidCandles } from './lib/scorecard.mjs';
 import { createMarket } from './lib/market.mjs';
-import { createAlerts } from './lib/alerts.mjs';
+import { createAlerts, RULES } from './lib/alerts.mjs';
+import { createHistory } from './lib/history.mjs';
 
 const PORT = Number(process.env.PORT || 8790);
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const DEMO_CHANNEL = process.env.DEMO_CHANNEL_ID || null; // e.g. @your_channel, used by "post demo call"
 const ALERT_CHANNEL = process.env.ALERT_CHANNEL_ID || DEMO_CHANNEL; // public channel alerts are broadcast to
+// Optional: ALERT_MOVE_PCT=0.3 makes move alerts fire on small real moves,
+// handy for recording a demo. Default thresholds otherwise.
+const MOVE_PCT = Number(process.env.ALERT_MOVE_PCT || 0);
+const ALERT_RULES = MOVE_PCT > 0
+  ? { watch: { ...RULES.watch, movePct: MOVE_PCT }, hot: { ...RULES.hot, movePct: MOVE_PCT * 2 } }
+  : RULES;
 const DATA_DIR = new URL('./data/', import.meta.url);
 const OWNER_FILE = new URL('owner.json', DATA_DIR);
 const SCORE_FILE = new URL('scorecard.json', DATA_DIR);
@@ -41,6 +48,7 @@ market.start();
 const alerts = createAlerts({
   price: prices.price,
   market,
+  rules: ALERT_RULES,
   initial: existsSync(ALERTS_FILE) ? JSON.parse(readFileSync(ALERTS_FILE, 'utf8')) : {},
   onChange: (st) => writeFileSync(ALERTS_FILE, JSON.stringify(st)),
   onAlert: (a) => handler?.onAlert(a),
@@ -62,7 +70,7 @@ const telegram = TOKEN ? createTelegram({
 }) : null;
 
 handler = createHandler({
-  desk, prices, scorecard, alerts, market, telegram, demoChannelId: DEMO_CHANNEL, alertChannelId: ALERT_CHANNEL,
+  desk, prices, scorecard, alerts, market, history: createHistory({ candles: hyperliquidCandles() }), telegram, demoChannelId: DEMO_CHANNEL, alertChannelId: ALERT_CHANNEL,
   getOwner: () => owner,
   setOwner: (id) => { owner = id; writeFileSync(OWNER_FILE, JSON.stringify({ chatId: id })); },
 });
