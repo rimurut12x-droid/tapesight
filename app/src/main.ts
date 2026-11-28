@@ -2,6 +2,7 @@ import {
   waitForEvenAppBridge,
   TextContainerProperty,
   CreateStartUpPageContainer,
+  RebuildPageContainer,
   TextContainerUpgrade,
   OsEventTypeList,
 } from '@evenrealities/even_hub_sdk'
@@ -29,15 +30,21 @@ const box = (id: number, name: string, y: number, h: number, capture: 0 | 1, con
   })
 
 const first = render(null, ui)
-const created = await bridge.createStartUpPageContainer(new CreateStartUpPageContainer({
+const layout = () => ({
   containerTotalNum: 3,
   textObject: [
     box(1, 'head', 0, 36, 0, first.head),
     box(2, 'body', 40, 188, 1, first.body),
     box(3, 'foot', 236, 52, 0, first.foot),
   ],
-}))
-if (created !== 0) console.error('createStartUpPageContainer failed', created)
+})
+const created = await bridge.createStartUpPageContainer(new CreateStartUpPageContainer(layout()))
+// The startup page can only be created once per launch. After a WebView
+// reload it already exists, so rebuild it instead of drawing into nothing.
+if (created !== 0) {
+  const rebuilt = await bridge.rebuildPageContainer(new RebuildPageContainer(layout()))
+  if (!rebuilt) console.error('page setup failed', created)
+}
 
 // Only changed blocks are sent, one bridge call at a time, each with a timeout,
 // so a slow BLE hop never stacks up writes.
