@@ -8,6 +8,8 @@
 
 Built for **Heads Up: Even Realities** (DoraHacks). Tracks: **Crypto** and **Messaging** (Telegram).
 
+**Demo video (1:13):** https://youtu.be/OfH7cXbM6_w · **Live alert channel:** https://t.me/tapesight_alerts
+
 ---
 
 ## The problem
