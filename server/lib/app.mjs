@@ -16,6 +16,28 @@ export function receiptFor(ev) {
   return null;
 }
 
+const fmtR = (r) => `${r >= 0 ? '+' : ''}${r.toFixed(1)}R`;
+const fmtWhen = (ms) => new Date(ms).toISOString().slice(5, 16).replace('T', ' ') + ' UTC';
+
+// One line on a caller's track record, short enough for the glasses.
+export function scoreLine(st) {
+  if (!st || !st.resolved) return st?.live ? `new caller · ${st.live} call(s) running` : 'new caller · no record yet';
+  const base = `${st.wins}/${st.resolved} won · ${fmtR(st.sumR)}`;
+  if (st.verdict === 'unproven') return `${base} · unproven`;
+  return `${base} · ${st.verdict === 'losing' ? 'LOSING record' : 'profitable'}`;
+}
+
+const OUTCOME = { win: 'target', loss: 'stop', timeout: 'expired', unfilled: 'never filled', live: 'still running', nodata: 'no data', pending: 'checking' };
+export function replayLine(rec) {
+  const r = rec.r != null && rec.outcome !== 'live' ? ` ${fmtR(rec.r)}` : '';
+  return `${rec.coin} ${rec.side.toUpperCase()} ${fmtWhen(rec.at)} → ${OUTCOME[rec.outcome] ?? rec.outcome}${r}`;
+}
+
+export function callersText(all) {
+  if (!all.length) return 'No callers scored yet. Forward old calls from any channel to me and I will replay them against Hyperliquid history.';
+  return ['Caller scorecard (replayed on Hyperliquid candles, paper):', ...all.map((st) => `${st.source}: ${scoreLine(st)} · ${st.calls} calls`)].join('\n');
+}
+
 export function summaryText(s) {
   const lines = [`Open PnL ${fmtUsd(s.openPnl)} · Realized ${fmtUsd(s.realizedPnl)} · ${s.wins}/${s.trades} wins`];
   for (const p of s.positions) lines.push(`${p.coin} ${p.side.toUpperCase()} @ ${fmtPx(p.entry)} → ${p.mark ? fmtPx(p.mark) : '?'}  ${fmtUsd(p.pnl)}`);
@@ -31,12 +53,44 @@ export function demoCall(coin, px, side = Math.random() < 0.5 ? 'long' : 'short'
   return `${side === 'long' ? '🟢' : '🔴'} ${coin} ${side.toUpperCase()}\nEntry: ${r(px)}\nSL: ${r(sl)}\nTP: ${r(tp)}`;
 }
 
-export function createHandler({ desk, prices, telegram = null, getOwner, setOwner, demoChannelId = null, log = console }) {
-  async function ingest({ chatId, source, messageId, text }) {
+export function createHandler({ desk, prices, scorecard = null, telegram = null, getOwner, setOwner, demoChannelId = null, log = console, batchMs = 2500 }) {
+  const parse = (text) => {
     const known = prices.coins();
-    const parsed = parseSignal(text, known.size ? { known } : undefined);
+    return parseSignal(text, known.size ? { known } : undefined);
+  };
+
+  async function ingest({ chatId, source, messageId, text, date }) {
+    const parsed = parse(text);
     if (!parsed) return null;
-    return desk.addSignal(parsed, { chatId, source, messageId, text });
+    const s = desk.addSignal(parsed, { chatId, source, messageId, text });
+    if (s && scorecard) scorecard.add({ source, signal: parsed, at: date ? date * 1000 : Date.now(), key: `${chatId}:${messageId}` });
+    return s;
+  }
+
+  // Old calls replayed against history. Forwards arrive one update each, so
+  // replies are batched per caller.
+  const batches = new Map();
+  async function replay({ source, originId = source, messageId, at, text }) {
+    const parsed = parse(text);
+    if (!parsed || !scorecard || !Number.isFinite(at) || at > Date.now()) return null;
+    return scorecard.add({ source, signal: parsed, at, key: `${originId}:${messageId}` });
+  }
+
+  async function onForward(f) {
+    if (!telegram || getOwner() !== f.chatId) return;
+    const job = replay(f);
+    if (!job) return;
+    const b = batches.get(f.source) ?? { jobs: [], timer: null };
+    b.jobs.push(job);
+    clearTimeout(b.timer);
+    b.timer = setTimeout(async () => {
+      batches.delete(f.source);
+      const recs = (await Promise.all(b.jobs)).sort((x, y) => x.at - y.at);
+      const lines = recs.slice(-12).map(replayLine);
+      if (recs.length > 12) lines.unshift(`…${recs.length - 12} earlier`);
+      await telegram.send(f.chatId, `📊 Replayed ${recs.length} call(s) from ${f.source}\n${lines.join('\n')}\n\n${f.source}: ${scoreLine(scorecard.stats(f.source))}`);
+    }, batchMs);
+    batches.set(f.source, b);
   }
 
   async function notify(text) {
@@ -52,10 +106,11 @@ export function createHandler({ desk, prices, telegram = null, getOwner, setOwne
     if (cmd === '/start') {
       if (!getOwner()) setOwner(chatId);
       if (getOwner() !== chatId) return telegram.send(chatId, 'This desk is already paired with another account.');
-      return telegram.send(chatId, 'Paired. Calls from your channel show up on your G2. Fill and close receipts land here.\n/pnl for a summary.');
+      return telegram.send(chatId, 'Paired. Calls from your channel show up on your G2. Fill and close receipts land here.\nForward old calls from any channel to score that caller.\n/pnl summary · /callers scorecard');
     }
     if (getOwner() !== chatId) return;
     if (cmd === '/pnl' || cmd === '/positions') return telegram.send(chatId, summaryText(desk.state()));
+    if (cmd === '/callers' && scorecard) return telegram.send(chatId, callersText(scorecard.all()));
   }
 
   let demoSeq = 1_000_000;
@@ -89,7 +144,7 @@ export function createHandler({ desk, prices, telegram = null, getOwner, setOwne
       if (req.method === 'OPTIONS') return json(res, 204, {});
       if (req.method === 'GET' && url.pathname === '/api/state') {
         desk.mark();
-        return json(res, 200, { ...desk.state(), feeds: { prices: prices.status(), telegram: telegram ? telegram.status() : null, paired: Boolean(getOwner()) } });
+        return json(res, 200, { ...stateView(), feeds: { prices: prices.status(), telegram: telegram ? telegram.status() : null, paired: Boolean(getOwner()) } });
       }
       if (req.method === 'POST' && url.pathname === '/api/act') {
         const { type, id, mult } = await readBody(req);
@@ -104,6 +159,15 @@ export function createHandler({ desk, prices, telegram = null, getOwner, setOwne
         const { coin } = await readBody(req);
         return json(res, 200, await demoSignal(coin));
       }
+      if (req.method === 'GET' && url.pathname === '/api/callers') return json(res, 200, { callers: scorecard ? scorecard.all() : [], records: scorecard ? scorecard.records() : [] });
+      if (req.method === 'POST' && url.pathname === '/api/replay') {
+        // Paste-in alternative to forwarding: [{ text, at }] from one caller.
+        const { source, calls } = await readBody(req);
+        if (!scorecard) return json(res, 400, { error: 'scorecard off' });
+        if (!source || !Array.isArray(calls) || calls.length > 100) return json(res, 400, { error: 'need source and up to 100 calls' });
+        const recs = (await Promise.all(calls.map((c, i) => replay({ source, messageId: `paste:${c.at}:${i}`, at: Date.parse(c.at), text: String(c.text ?? '') })))).filter(Boolean);
+        return json(res, 200, { replayed: recs.length, lines: recs.map(replayLine), score: scoreLine(scorecard.stats(source)) });
+      }
       if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { ok: true });
       return json(res, 404, { error: 'not found' });
     } catch (err) {
@@ -111,5 +175,15 @@ export function createHandler({ desk, prices, telegram = null, getOwner, setOwne
     }
   }
 
-  return { handle, ingest, onCommand, notify, demoSignal };
+  // Desk state plus the track record of whoever sent the call on screen.
+  function stateView() {
+    const s = desk.state();
+    if (!scorecard) return s;
+    const withLine = (st) => ({ ...st, line: scoreLine(st) });
+    if (s.pending) s.pending.caller = withLine(scorecard.stats(s.pending.source));
+    s.callers = scorecard.all().slice(0, 5).map(withLine);
+    return s;
+  }
+
+  return { handle, ingest, onCommand, onForward, replay, notify, demoSignal, stateView };
 }

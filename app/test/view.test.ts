@@ -67,3 +67,25 @@ test('every line fits the font: no glyphs outside the G2 set used in templates',
   const v = render(base({ pending: call, pendingCount: 2 }), reconcile(base({ pending: call }), ui0))
   assert.doesNotMatch(v.body + v.foot + v.head, /[✓✕]/)
 })
+
+test('the call shows its caller record, and a losing caller starts on SKIP', () => {
+  const losing = { source: 'Pump Kings', resolved: 8, wins: 2, sumR: -3.5, verdict: 'losing' as const, line: '2/8 won · -3.5R · LOSING record' }
+  const s = base({ pending: { ...call, source: 'Pump Kings', caller: losing }, pendingCount: 1 })
+  const ui = reconcile(s, ui0)
+  const v = render(s, ui)
+  assert.match(v.body, /record: 2\/8 won · -3\.5R · LOSING record/)
+  assert.match(v.foot, /▶ SKIP/)
+})
+
+test('after acting on a call the next call is reconciled fresh', () => {
+  const s = base({ pending: call, pendingCount: 2 })
+  const [ui] = onInput(s, reconcile(s, ui0), 'tap')
+  const losing = { source: 'X', resolved: 6, wins: 1, sumR: -4, verdict: 'losing' as const, line: 'x' }
+  const next = base({ pending: { ...call, id: 's2', caller: losing }, pendingCount: 1 })
+  assert.equal(reconcile(next, ui).cursor, 2)
+})
+
+test('the idle screen lists the top callers', () => {
+  const s = base({ callers: [{ source: 'Alpha', resolved: 6, wins: 5, sumR: 7.2, verdict: 'profitable', line: '5/6 won · +7.2R · profitable' }] })
+  assert.match(render(s, reconcile(s, ui0)).body, /CALLERS\nAlpha: 5\/6 won/)
+})

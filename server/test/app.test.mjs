@@ -83,3 +83,30 @@ test('demo signal without a channel goes straight into the queue', async () => {
   assert.equal(r.body.signal.coin, 'ETH');
   close();
 });
+
+test('forwarded old calls are replayed into a caller scorecard and summarised once', async () => {
+  const { createScorecard } = await import('../lib/scorecard.mjs');
+  const T0 = Date.parse('2026-11-20T12:00:00Z');
+  const M5 = 5 * 60_000;
+  const candles = async () => [[99, 101], [100, 105], [104, 111]].map(([l, h], i) => ({ t: T0 + i * M5, o: (l + h) / 2, h, l, c: (l + h) / 2 }));
+  const scorecard = createScorecard({ candles, now: () => T0 + 10 * 86_400_000 });
+  const px = { BTC: 100 };
+  const prices = { price: (c) => px[c], coins: () => new Set(['BTC']), status: () => ({}) };
+  const sent = [];
+  const telegram = { send: async (chatId, text) => { sent.push({ chatId, text }); return { ok: true }; }, status: () => ({}) };
+  const desk = createDesk({ price: prices.price });
+  let owner = 42;
+  const h = createHandler({ desk, prices, scorecard, telegram, getOwner: () => owner, setOwner: () => {}, batchMs: 5 });
+  const fwd = (id) => ({ chatId: 42, source: 'Alpha', originId: -100, messageId: id, at: T0, text: 'BTC long entry 100 sl 95 tp 110' });
+  await h.onForward(fwd(1));
+  await h.onForward(fwd(2));
+  await h.onForward({ ...fwd(3), chatId: 7 }); // not the owner
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /Replayed 2 call/);
+  assert.match(sent[0].text, /2\/2 won · \+4\.0R · unproven/);
+  // The call on the glasses carries that caller's record.
+  await h.ingest({ chatId: -100, source: 'Alpha', messageId: 9, text: 'BTC long entry 100 sl 95 tp 110' });
+  const st = h.stateView();
+  assert.equal(st.pending.caller.wins, 2);
+});

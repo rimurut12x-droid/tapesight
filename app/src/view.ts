@@ -1,9 +1,10 @@
 // Pure rendering: desk state + UI state -> the three text blocks on G2.
 // Kept free of SDK calls so it can be unit-tested and mirrored on the phone.
 
+export type Caller = { source: string; resolved: number; wins: number; sumR: number; verdict: 'unproven' | 'profitable' | 'losing'; line: string }
 export type Signal = {
   id: string; coin: string; side: 'long' | 'short'; entry: number | null; sl: number | null; tp: number[]
-  source: string; receivedAt: number; mark: number | null
+  source: string; receivedAt: number; mark: number | null; caller?: Caller
 }
 export type Position = {
   id: string; coin: string; side: 'long' | 'short'; entry: number; size: number; notional: number
@@ -13,6 +14,7 @@ export type Closed = Position & { closePx: number; reason: 'stop' | 'target' | '
 export type DeskState = {
   now: number; pending: Signal | null; pendingCount: number; positions: Position[]
   openPnl: number; realizedPnl: number; lastClosed: Closed | null; trades: number; wins: number
+  callers?: Caller[]
 }
 
 export type Mode = 'call' | 'book' | 'confirm'
@@ -50,8 +52,8 @@ export function render(s: DeskState | null, ui: Ui): { head: string; body: strin
     const tp = c.tp[0] ?? null
     const rr = c.sl != null && tp != null && ref ? Math.abs(tp - ref) / Math.abs(ref - c.sl) : null
     const lines = [
-      `${c.coin}  ${c.side.toUpperCase()}${s.pendingCount > 1 ? `   (+${s.pendingCount - 1} more)` : ''}`,
-      `${c.source} · ${ago(s.now - c.receivedAt)} ago`,
+      `${c.coin}  ${c.side.toUpperCase()}   ${c.source} · ${ago(s.now - c.receivedAt)}${s.pendingCount > 1 ? `   +${s.pendingCount - 1} more` : ''}`,
+      `record: ${c.caller?.line ?? 'not scored'}`,
       `entry ${c.entry != null ? px(c.entry) : 'market'}    now ${px(c.mark)}`,
       `SL ${px(c.sl)}${c.sl != null && ref ? ` (${pct(ref, c.sl)})` : ''}    TP ${px(tp)}${tp != null && ref ? ` (${pct(ref, tp)})` : ''}`,
       rr != null ? `R:R ${rr.toFixed(1)}` : 'no stop given: careful',
@@ -72,8 +74,9 @@ export function render(s: DeskState | null, ui: Ui): { head: string; body: strin
 
   if (!s.positions.length) {
     const last = s.lastClosed
-    const tail = last ? `\n\nlast: ${last.coin} ${last.reason} ${usd(last.pnl)}` : ''
-    return { head, body: `Waiting for the next call…${tail}`, foot: `${s.wins}/${s.trades} wins · double-tap exits` }
+    const tail = last ? `\nlast: ${last.coin} ${last.reason} ${usd(last.pnl)}` : ''
+    const board = s.callers?.length ? `\n\nCALLERS\n${s.callers.slice(0, 3).map((c) => `${c.source}: ${c.line}`).join('\n')}` : ''
+    return { head, body: `Waiting for the next call…${tail}${board}`, foot: `${s.wins}/${s.trades} wins · double-tap exits` }
   }
   const lines = s.positions.slice(0, 5).map((p, i) =>
     `${i === ui.cursor ? '▶' : '  '} ${p.coin} ${p.side === 'long' ? 'L' : 'S'}  ${px(p.entry)} → ${px(p.mark)}   ${usd(p.pnl)}`)
@@ -84,7 +87,8 @@ export function render(s: DeskState | null, ui: Ui): { head: string; body: strin
 export function reconcile(s: DeskState | null, ui: Ui): Ui {
   if (!s) return ui
   if (ui.mode === 'confirm' && s.positions.some((p) => p.id === ui.confirmId)) return ui
-  if (s.pending) return ui.mode === 'call' ? ui : { ...ui, mode: 'call', cursor: 0, confirmId: null }
+  // A caller with a losing record starts on SKIP.
+  if (s.pending) return ui.mode === 'call' ? ui : { ...ui, mode: 'call', cursor: s.pending.caller?.verdict === 'losing' ? 2 : 0, confirmId: null }
   const cursor = Math.min(ui.mode === 'book' ? ui.cursor : 0, Math.max(0, s.positions.length - 1))
   return { ...ui, mode: 'book', cursor, confirmId: null }
 }
@@ -106,7 +110,8 @@ export function onInput(s: DeskState | null, ui: Ui, input: 'up' | 'down' | 'tap
   // tap
   if (ui.mode === 'call' && s.pending) {
     const a = CALL_ACTIONS[ui.cursor]
-    return [{ ...ui, cursor: 0 }, { kind: 'act', type: a.type, id: s.pending.id, mult: a.mult }]
+    // Back to book so the next call gets its own default cursor.
+    return [{ ...ui, mode: 'book', cursor: 0 }, { kind: 'act', type: a.type, id: s.pending.id, mult: a.mult }]
   }
   if (ui.mode === 'confirm' && ui.confirmId) {
     if (ui.cursor === 0) return [{ ...ui, mode: 'book', cursor: 0, confirmId: null }, { kind: 'act', type: 'close', id: ui.confirmId }]

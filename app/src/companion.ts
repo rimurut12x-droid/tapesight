@@ -32,6 +32,10 @@ export function mountCompanion({ api, onSetApi, onInput }: Opts) {
         <p id="demo-out" class="dim small"></p>
       </section>
       <section class="card">
+        <div class="label">CALLER SCORECARD</div>
+        <div id="callers" class="dim small">Forward old calls from any channel to your bot. Each one is replayed on Hyperliquid candles.</div>
+      </section>
+      <section class="card">
         <div class="label">DESK URL</div>
         <input id="api" value="${esc(api)}" spellcheck="false" />
         <button id="save">Save</button>
@@ -56,6 +60,10 @@ export function mountCompanion({ api, onSetApi, onInput }: Opts) {
       if (s) {
         root.querySelector('#stats')!.textContent =
           `${s.positions.length} open · ${s.pendingCount} waiting · ${s.wins}/${s.trades} wins · realized $${s.realizedPnl.toFixed(2)}`
+        if (s.callers?.length) {
+          root.querySelector('#callers')!.innerHTML = s.callers
+            .map((c) => `<div><b>${esc(c.source)}</b> <span class="dim">${esc(c.line)}</span></div>`).join('')
+        }
       }
     },
   }
