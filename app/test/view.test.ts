@@ -89,3 +89,36 @@ test('the idle screen lists the top callers', () => {
   const s = base({ callers: [{ source: 'Alpha', resolved: 6, wins: 5, sumR: 7.2, verdict: 'profitable', line: '5/6 won · +7.2R · profitable' }] })
   assert.match(render(s, reconcile(s, ui0)).body, /CALLERS\nAlpha: 5\/6 won/)
 })
+
+const alertSig = {
+  id: 's9', coin: 'BTC', side: null, entry: null, sl: null, tp: [], source: 'TapeSight', receivedAt: 995_000, mark: 98000,
+  alert: { id: 'a1', kind: 'move' as const, coin: 'BTC', tier: 'watch', px: 98000, dir: -1, title: 'BTC -2.0% in 5m', detail: 'now 98,000 · 24h -3.1%' },
+  ctx: { funding: 0.0000125, oiUsd: 2.1e9, prevDayPx: 101000 },
+}
+
+test('an alert shows the move with context, and DISMISS is the default', () => {
+  const s = base({ pending: alertSig, pendingCount: 1 })
+  const ui = reconcile(s, ui0)
+  const v = render(s, ui)
+  assert.match(v.head, /^TAPESIGHT/)
+  assert.match(v.body, /^BTC -2\.0% in 5m {3}· 5s/)
+  assert.match(v.body, /now 98,000 · 24h -3\.1%/)
+  assert.match(v.body, /funding \+0\.0013%\/h {4}OI \$2\.1B/)
+  assert.match(v.foot, /▶ DISMISS/)
+  const [, intent] = onInput(s, ui, 'tap')
+  assert.deepEqual(intent, { kind: 'act', type: 'skip', id: 's9', mult: 0 })
+})
+
+test('scrolling to SHORT on an alert opens a short paper trade', () => {
+  const s = base({ pending: alertSig, pendingCount: 1 })
+  let ui = reconcile(s, ui0)
+  ;[ui] = onInput(s, ui, 'up')
+  ;[ui] = onInput(s, ui, 'up')
+  const [, intent] = onInput(s, ui, 'tap')
+  assert.deepEqual(intent, { kind: 'act', type: 'copy', id: 's9', mult: 1, side: 'short' })
+})
+
+test('the idle screen shows what is being watched', () => {
+  const s = base({ watch: { watch: ['BTC', 'ETH', 'ZEC'], hot: true, hotCoins: ['SOL', 'XMR'], levels: [] } })
+  assert.match(render(s, reconcile(s, ui0)).body, /^Watching BTC ETH ZEC \+2 hot\nQuiet\. Alerts appear here\./)
+})

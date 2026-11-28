@@ -13,15 +13,16 @@ export function createDesk({ notionalUsd = 1000, signalTtlMs = 15 * 60_000, now 
   function expire() {
     const t = now();
     for (const s of signals) {
-      if (s.status === 'pending' && t - s.receivedAt > signalTtlMs) s.status = 'expired';
+      if (s.status === 'pending' && t - s.receivedAt > (s.ttlMs ?? signalTtlMs)) s.status = 'expired';
     }
   }
 
-  function addSignal(signal, { source, messageId, chatId = 0, text = '' }) {
+  // Alerts arrive without a side; the trader picks long or short on the glasses.
+  function addSignal(signal, { source, messageId, chatId = 0, text = '', ttlMs }) {
     const key = `${chatId}:${messageId}`;
     if (seen.has(key)) return null;
     seen.add(key);
-    const s = { id: `s${++seq}`, ...signal, source, text, receivedAt: now(), status: 'pending' };
+    const s = { id: `s${++seq}`, ...signal, source, text, receivedAt: now(), status: 'pending', ...(ttlMs ? { ttlMs } : {}) };
     signals.push(s);
     onEvent({ type: 'signal', signal: s });
     return s;
@@ -34,14 +35,20 @@ export function createDesk({ notionalUsd = 1000, signalTtlMs = 15 * 60_000, now 
     return s;
   }
 
-  function copy(id, mult = 1) {
+  function copy(id, mult = 1, pickSide = null) {
     const s = pendingSignal(id);
+    const side = s.side ?? pickSide;
+    if (side !== 'long' && side !== 'short') throw new Error('pick long or short');
     const px = price(s.coin);
     if (!(px > 0)) throw new Error(`no live price for ${s.coin}`);
     const notional = notionalUsd * mult;
+    // An alert has no plan of its own: default to a 1.5% stop and 3% target.
+    const dir = side === 'long' ? 1 : -1;
+    const sl = s.sl ?? (s.alert ? px * (1 - dir * 0.015) : null);
+    const tp = s.tp?.[0] ?? (s.alert ? px * (1 + dir * 0.03) : null);
     const p = {
-      id: `p${++seq}`, signalId: s.id, coin: s.coin, side: s.side, entry: px, size: notional / px, notional,
-      sl: s.sl, tp: s.tp?.[0] ?? null, source: s.source, openedAt: now(), status: 'open',
+      id: `p${++seq}`, signalId: s.id, coin: s.coin, side, entry: px, size: notional / px, notional,
+      sl, tp, source: s.source, openedAt: now(), status: 'open',
     };
     s.status = 'copied';
     positions.push(p);

@@ -8,7 +8,7 @@ import {
 import { render, reconcile, onInput, type DeskState, type Ui } from './view'
 import { mountCompanion } from './companion'
 
-const API = (localStorage.getItem('callsight.api') || import.meta.env.VITE_API_URL || 'http://localhost:8790').replace(/\/$/, '')
+const API = (localStorage.getItem('tapesight.api') || import.meta.env.VITE_API_URL || 'http://localhost:8790').replace(/\/$/, '')
 
 let desk: (DeskState & { feeds?: { paired?: boolean } }) | null = null
 let ui: Ui = { mode: 'book', cursor: 0, confirmId: null, toast: null, offline: false }
@@ -16,7 +16,7 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined
 
 const companion = mountCompanion({
   api: API,
-  onSetApi: (url) => { localStorage.setItem('callsight.api', url); location.reload() },
+  onSetApi: (url) => { localStorage.setItem('tapesight.api', url); location.reload() },
   onInput: (input) => handleInput(input),
 })
 
@@ -82,17 +82,18 @@ async function poll() {
   paint()
 }
 
-async function act(type: string, id: string, mult?: number) {
+async function act(type: string, id: string, mult?: number, side?: string) {
   try {
     const r = await fetch(`${API}/api/act`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type, id, mult }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type, id, mult, side }),
     })
     const body = await r.json()
     if (!r.ok) return toast(`× ${body.error ?? 'failed'}`)
     const p = body.result
-    if (type === 'copy') toast(`● COPIED (paper)\n${p.coin} ${p.side.toUpperCase()} $${p.notional.toFixed(0)}\n@ ${p.entry.toLocaleString('en-US')}${desk?.feeds?.paired ? '\nreceipt sent to Telegram' : ''}`)
+    if (type === 'copy') toast(`● PAPER TRADE OPEN\n${p.coin} ${p.side.toUpperCase()} $${p.notional.toFixed(0)}\n@ ${p.entry.toLocaleString('en-US')}${desk?.feeds?.paired ? '\nreceipt sent to Telegram' : ''}`)
     else if (type === 'close') toast(`● CLOSED ${p.coin}\n${p.pnl >= 0 ? '+' : '-'}$${Math.abs(p.pnl).toFixed(2)}`)
-    else toast('skipped', 800)
+    else if (type === 'mute') toast(`${p.coin} muted for 1h`, 1200)
+    else toast('dismissed', 800)
   } catch {
     toast('× desk unreachable')
   }
@@ -103,7 +104,7 @@ function handleInput(input: 'up' | 'down' | 'tap' | 'double') {
   const [nextUi, intent] = onInput(desk, ui, input)
   ui = nextUi
   if (intent.kind === 'exit') { bridge.shutDownPageContainer(1); return }
-  if (intent.kind === 'act') { act(intent.type, intent.id, intent.mult); return }
+  if (intent.kind === 'act') { act(intent.type, intent.id, intent.mult, intent.side); return }
   paint()
 }
 

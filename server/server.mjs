@@ -5,13 +5,17 @@ import { createPriceFeed } from './lib/prices.mjs';
 import { createTelegram } from './lib/telegram.mjs';
 import { createHandler, receiptFor } from './lib/app.mjs';
 import { createScorecard, hyperliquidCandles } from './lib/scorecard.mjs';
+import { createMarket } from './lib/market.mjs';
+import { createAlerts } from './lib/alerts.mjs';
 
 const PORT = Number(process.env.PORT || 8790);
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const DEMO_CHANNEL = process.env.DEMO_CHANNEL_ID || null; // e.g. @your_channel, used by "post demo call"
+const ALERT_CHANNEL = process.env.ALERT_CHANNEL_ID || DEMO_CHANNEL; // public channel alerts are broadcast to
 const DATA_DIR = new URL('./data/', import.meta.url);
 const OWNER_FILE = new URL('owner.json', DATA_DIR);
 const SCORE_FILE = new URL('scorecard.json', DATA_DIR);
+const ALERTS_FILE = new URL('alerts.json', DATA_DIR);
 
 mkdirSync(DATA_DIR, { recursive: true });
 let owner = process.env.TELEGRAM_OWNER_CHAT_ID ? Number(process.env.TELEGRAM_OWNER_CHAT_ID)
@@ -32,6 +36,17 @@ const scorecard = createScorecard({
 // Calls still running get re-checked against fresh candles.
 setInterval(() => scorecard.refresh(), 5 * 60_000).unref();
 
+const market = createMarket();
+market.start();
+const alerts = createAlerts({
+  price: prices.price,
+  market,
+  initial: existsSync(ALERTS_FILE) ? JSON.parse(readFileSync(ALERTS_FILE, 'utf8')) : {},
+  onChange: (st) => writeFileSync(ALERTS_FILE, JSON.stringify(st)),
+  onAlert: (a) => handler?.onAlert(a),
+});
+setInterval(() => alerts.check(), 2000).unref();
+
 let handler;
 const desk = createDesk({
   notionalUsd: Number(process.env.PAPER_NOTIONAL_USD || 1000),
@@ -47,7 +62,7 @@ const telegram = TOKEN ? createTelegram({
 }) : null;
 
 handler = createHandler({
-  desk, prices, scorecard, telegram, demoChannelId: DEMO_CHANNEL,
+  desk, prices, scorecard, alerts, market, telegram, demoChannelId: DEMO_CHANNEL, alertChannelId: ALERT_CHANNEL,
   getOwner: () => owner,
   setOwner: (id) => { owner = id; writeFileSync(OWNER_FILE, JSON.stringify({ chatId: id })); },
 });
@@ -57,5 +72,5 @@ setInterval(() => desk.mark(), 2000).unref();
 
 telegram?.start();
 createServer(handler.handle).listen(PORT, () => {
-  console.log(`CallSight desk on :${PORT} · telegram ${telegram ? 'on' : 'off (set TELEGRAM_BOT_TOKEN)'} · paper only`);
+  console.log(`TapeSight desk on :${PORT} · telegram ${telegram ? 'on' : 'off (set TELEGRAM_BOT_TOKEN)'} · paper only`);
 });

@@ -1,5 +1,5 @@
-// Phone-side page inside the Even app WebView: mirrors the glasses, shows the
-// desk link, and offers a demo-call button for testing without a channel.
+// Phone-side page inside the Even app WebView: mirrors the glasses, manages
+// the watchlist and price levels, and offers demo buttons for testing.
 import type { DeskState } from './view'
 
 type Opts = {
@@ -8,15 +8,22 @@ type Opts = {
   onInput: (input: 'up' | 'down' | 'tap' | 'double') => void
 }
 
-const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)
+type AlertsState = {
+  watch: string[]; hot: boolean; hotCoins: string[]
+  levels: { id: string; coin: string; dir: string; px: number }[]
+  coins?: { coin: string; volUsd: number }[]
+}
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string)
+const vol = (n: number) => (n >= 1e9 ? `$${(n / 1e9).toFixed(1)}B` : `$${Math.round(n / 1e6)}M`)
 
 export function mountCompanion({ api, onSetApi, onInput }: Opts) {
-  const root = document.querySelector<HTMLDivElement>('#app')!
+  const root = document.querySelector<HTMLDivElement>('#app') as HTMLDivElement
   root.innerHTML = `
     <main class="wrap">
       <header>
-        <h1>CallSight</h1>
-        <p class="dim">Trade calls from your Telegram channel, on your G2. Paper trading only.</p>
+        <h1>TapeSight</h1>
+        <p class="dim">The market tape, at a glance on your G2. Alerts for the coins you pick. Paper trading only.</p>
       </header>
       <section class="card">
         <div class="label">ON YOUR GLASSES</div>
@@ -26,9 +33,27 @@ export function mountCompanion({ api, onSetApi, onInput }: Opts) {
         </div>
       </section>
       <section class="card">
+        <div class="label">WATCHLIST</div>
+        <div id="chips" class="chips"></div>
+        <input id="coin-q" placeholder="Add a coin: ZEC, DOGE, PEPE…" spellcheck="false" autocomplete="off" />
+        <div id="coin-hits" class="hits"></div>
+        <label class="row"><input type="checkbox" id="hot" /> Also scan the 30 most traded coins (bigger moves only)</label>
+      </section>
+      <section class="card">
+        <div class="label">PRICE LEVELS</div>
+        <div id="levels" class="dim small">None set.</div>
+        <div class="pad">
+          <input id="lv-coin" placeholder="BTC" spellcheck="false" />
+          <select id="lv-dir"><option value="above">above</option><option value="below">below</option></select>
+          <input id="lv-px" placeholder="100000" inputmode="decimal" />
+        </div>
+        <button id="lv-add">Add level</button>
+      </section>
+      <section class="card">
         <div class="label">DESK</div>
         <div id="stats" class="dim">connecting…</div>
-        <button id="demo" class="accent">Send a demo call</button>
+        <button id="demo-alert" class="accent">Send a demo alert</button>
+        <button id="demo">Send a demo trade call</button>
         <p id="demo-out" class="dim small"></p>
       </section>
       <section class="card">
@@ -42,28 +67,84 @@ export function mountCompanion({ api, onSetApi, onInput }: Opts) {
       </section>
     </main>`
 
-  root.querySelectorAll<HTMLButtonElement>('[data-in]').forEach((b) =>
-    b.addEventListener('click', () => onInput(b.dataset.in as 'up' | 'down' | 'tap' | 'double')))
-  root.querySelector('#save')!.addEventListener('click', () => onSetApi(root.querySelector<HTMLInputElement>('#api')!.value.trim()))
-  root.querySelector('#demo')!.addEventListener('click', async () => {
-    const out = root.querySelector('#demo-out')!
+  const $ = <T extends HTMLElement>(sel: string) => root.querySelector(sel) as T
+  let coins: { coin: string; volUsd: number }[] = []
+
+  const post = async (path: string, body: unknown) => {
+    const r = await fetch(`${api}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const out = await r.json()
+    if (!r.ok) throw new Error(out.error ?? 'failed')
+    return out
+  }
+
+  function paintAlerts(st: AlertsState) {
+    if (st.coins?.length) coins = st.coins
+    $('#chips').innerHTML = st.watch.map((c) => `<button class="chip" data-unwatch="${esc(c)}">${esc(c)} ×</button>`).join('') +
+      (st.hot && st.hotCoins.length ? `<span class="dim small"> + ${st.hotCoins.length} hot</span>` : '')
+    $<HTMLInputElement>('#hot').checked = st.hot
+    $('#levels').innerHTML = st.levels.length
+      ? st.levels.map((l) => `<div>${esc(l.coin)} ${esc(l.dir)} ${l.px} <button class="link" data-level="${esc(l.id)}">remove</button></div>`).join('')
+      : 'None set.'
+  }
+
+  async function loadAlerts() {
     try {
-      const r = await fetch(`${api}/api/demo/signal`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
-      const body = await r.json()
-      out.textContent = r.ok ? (body.posted ? 'Posted to your Telegram channel.' : 'Demo call queued.') : body.error
-    } catch { out.textContent = 'Desk unreachable.' }
+      const r = await fetch(`${api}/api/alerts`)
+      if (r.ok) paintAlerts(await r.json())
+    } catch { /* desk offline: the glasses mirror says so */ }
+  }
+
+  root.addEventListener('click', async (e) => {
+    const el = e.target as HTMLElement
+    try {
+      if (el.dataset.in) return onInput(el.dataset.in as 'up' | 'down' | 'tap' | 'double')
+      if (el.dataset.unwatch) return paintAlerts(await post('/api/watch', { coin: el.dataset.unwatch, on: false }))
+      if (el.dataset.watch) {
+        $<HTMLInputElement>('#coin-q').value = ''
+        $('#coin-hits').innerHTML = ''
+        return paintAlerts(await post('/api/watch', { coin: el.dataset.watch, on: true }))
+      }
+      if (el.dataset.level) return paintAlerts(await post('/api/levels', { removeId: el.dataset.level }))
+    } catch (err) { $('#demo-out').textContent = (err as Error).message }
   })
+
+  $('#coin-q').addEventListener('input', () => {
+    const q = $<HTMLInputElement>('#coin-q').value.trim().toUpperCase().replace(/^\$/, '')
+    const hits = q ? coins.filter((c) => c.coin.toUpperCase().includes(q)).slice(0, 8) : []
+    $('#coin-hits').innerHTML = hits.map((c) => `<button class="hit" data-watch="${esc(c.coin)}">${esc(c.coin)} <span class="dim">${vol(c.volUsd)} 24h</span></button>`).join('')
+  })
+  $('#hot').addEventListener('change', async () => paintAlerts(await post('/api/hot', { on: $<HTMLInputElement>('#hot').checked })))
+  $('#lv-add').addEventListener('click', async () => {
+    try {
+      paintAlerts(await post('/api/levels', {
+        coin: $<HTMLInputElement>('#lv-coin').value, dir: $<HTMLSelectElement>('#lv-dir').value, px: $<HTMLInputElement>('#lv-px').value,
+      }))
+      $<HTMLInputElement>('#lv-px').value = ''
+    } catch (err) { $('#demo-out').textContent = (err as Error).message }
+  })
+  $('#save').addEventListener('click', () => onSetApi($<HTMLInputElement>('#api').value.trim()))
+  $('#demo-alert').addEventListener('click', async () => {
+    try { await post('/api/demo/alert', {}); $('#demo-out').textContent = 'Demo alert sent.' } catch (err) { $('#demo-out').textContent = (err as Error).message }
+  })
+  $('#demo').addEventListener('click', async () => {
+    try {
+      const body = await post('/api/demo/signal', {})
+      $('#demo-out').textContent = body.posted ? 'Posted to your Telegram channel.' : 'Demo call queued.'
+    } catch (err) { $('#demo-out').textContent = (err as Error).message }
+  })
+
+  loadAlerts()
 
   return {
     mirror(view: { head: string; body: string; foot: string }, s: DeskState | null) {
-      root.querySelector('#g2')!.textContent = `${view.head}\n\n${view.body}\n\n${view.foot}`
-      if (s) {
-        root.querySelector('#stats')!.textContent =
-          `${s.positions.length} open · ${s.pendingCount} waiting · ${s.wins}/${s.trades} wins · realized $${s.realizedPnl.toFixed(2)}`
-        if (s.callers?.length) {
-          root.querySelector('#callers')!.innerHTML = s.callers
-            .map((c) => `<div><b>${esc(c.source)}</b> <span class="dim">${esc(c.line)}</span></div>`).join('')
-        }
+      $('#g2').textContent = `${view.head}\n\n${view.body}\n\n${view.foot}`
+      if (!s) return
+      $('#stats').textContent =
+        `${s.positions.length} open · ${s.pendingCount} waiting · ${s.wins}/${s.trades} wins · realized $${s.realizedPnl.toFixed(2)}`
+      if (s.watch) paintAlerts(s.watch)
+      if (s.callers?.length) {
+        $('#callers').innerHTML = s.callers
+          .map((c) => `<div><b>${esc(c.source)}</b> <span class="dim">${esc(c.line)}</span></div>`).join('')
       }
     },
   }

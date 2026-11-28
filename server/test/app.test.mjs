@@ -62,7 +62,7 @@ test('first /start pairs the owner; receipts go only to them', async () => {
   await new Promise((r) => setTimeout(r, 10));
   const receipt = sent.at(-1);
   assert.equal(receipt.chatId, 42);
-  assert.match(receipt.text, /Copied from glasses/);
+  assert.match(receipt.text, /Paper trade opened from glasses/);
   assert.match(receipt.text, /ETH SHORT \$500/);
   close();
 });
@@ -109,4 +109,47 @@ test('forwarded old calls are replayed into a caller scorecard and summarised on
   await h.ingest({ chatId: -100, source: 'Alpha', messageId: 9, text: 'BTC long entry 100 sl 95 tp 110' });
   const st = h.stateView();
   assert.equal(st.pending.caller.wins, 2);
+});
+
+test('an alert lands on the glasses queue and in the alert channel; mute silences the coin', async () => {
+  const { createAlerts } = await import('../lib/alerts.mjs');
+  const { ALERT_TTL_MS } = await import('../lib/app.mjs');
+  const px = { BTC: 100000 };
+  const prices = { price: (c) => px[c], coins: () => new Set(['BTC']), status: () => ({}) };
+  const market = { ctx: () => ({ funding: 0.00001, oiUsd: 2e9, prevDayPx: 101000 }), top: () => [], all: () => [] };
+  const sent = [];
+  const telegram = { send: async (chatId, text) => { sent.push({ chatId, text }); return { ok: true }; }, status: () => ({}) };
+  let h;
+  const alerts = createAlerts({ price: prices.price, market, onAlert: (a) => h.onAlert(a) });
+  const desk = createDesk({ price: prices.price });
+  h = createHandler({ desk, prices, alerts, market, telegram, getOwner: () => 42, setOwner: () => {}, alertChannelId: '@tape' });
+  h.demoAlert('BTC');
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(sent[0].chatId, '@tape');
+  assert.match(sent[0].text, /⚡ BTC -1\.8% in 5m \(demo\)/);
+  const st = h.stateView();
+  assert.equal(st.pending.alert.coin, 'BTC');
+  assert.equal(st.pending.ctx.oiUsd, 2e9);
+  assert.ok(ALERT_TTL_MS <= 10 * 60_000);
+});
+
+test('watchlist commands work from Telegram for the owner only', async () => {
+  const { createAlerts } = await import('../lib/alerts.mjs');
+  const px = { BTC: 100000, ETH: 3000, SOL: 200, HYPE: 40, ZEC: 500 };
+  const prices = { price: (c) => px[c], coins: () => new Set(Object.keys(px)), status: () => ({}) };
+  const market = { ctx: () => null, top: () => [], all: () => [] };
+  const sent = [];
+  const telegram = { send: async (chatId, text) => { sent.push({ chatId, text }); return { ok: true }; }, status: () => ({}) };
+  const alerts = createAlerts({ price: prices.price, market });
+  const h = createHandler({ desk: createDesk({ price: prices.price }), prices, alerts, market, telegram, getOwner: () => 42, setOwner: () => {} });
+  await h.onCommand({ chatId: 42, text: '/watch zec' });
+  assert.match(sent.at(-1).text, /\+ZEC/);
+  assert.match(sent.at(-1).text, /Watching: BTC, ETH, SOL, HYPE, ZEC/);
+  await h.onCommand({ chatId: 42, text: '/alert BTC above 105k' });
+  assert.match(sent.at(-1).text, /BTC above 105000/);
+  await h.onCommand({ chatId: 42, text: '/unwatch SOL' });
+  assert.match(sent.at(-1).text, /Watching: BTC, ETH, HYPE, ZEC/);
+  const before = sent.length;
+  await h.onCommand({ chatId: 7, text: '/watch BTC' });
+  assert.equal(sent.length, before);
 });

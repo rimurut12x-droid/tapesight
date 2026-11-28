@@ -6,7 +6,7 @@ const fmtPx = (n) => (n >= 1000 ? Math.round(n).toLocaleString('en-US') : n >= 1
 export function receiptFor(ev) {
   if (ev.type === 'open') {
     const p = ev.position;
-    return `👓 Copied from glasses (paper)\n${p.coin} ${p.side.toUpperCase()} $${p.notional.toFixed(0)} @ ${fmtPx(p.entry)}\nSL ${p.sl != null ? fmtPx(p.sl) : '-'} · TP ${p.tp != null ? fmtPx(p.tp) : '-'}\nfrom ${p.source}`;
+    return `👓 Paper trade opened from glasses\n${p.coin} ${p.side.toUpperCase()} $${p.notional.toFixed(0)} @ ${fmtPx(p.entry)}\nSL ${p.sl != null ? fmtPx(p.sl) : '-'} · TP ${p.tp != null ? fmtPx(p.tp) : '-'}\nfrom ${p.source}`;
   }
   if (ev.type === 'close') {
     const p = ev.position;
@@ -53,7 +53,26 @@ export function demoCall(coin, px, side = Math.random() < 0.5 ? 'long' : 'short'
   return `${side === 'long' ? '🟢' : '🔴'} ${coin} ${side.toUpperCase()}\nEntry: ${r(px)}\nSL: ${r(sl)}\nTP: ${r(tp)}`;
 }
 
-export function createHandler({ desk, prices, scorecard = null, telegram = null, getOwner, setOwner, demoChannelId = null, log = console, batchMs = 2500 }) {
+export const ALERT_TTL_MS = 5 * 60_000;
+
+export function alertText(a) {
+  return `⚡ ${a.title}\n${a.detail}`;
+}
+
+export const HELP = [
+  'TapeSight: market alerts on your G2. Paper trading only.',
+  '/watch BTC ETH — add coins',
+  '/unwatch ETH — remove a coin',
+  '/list — watchlist, levels, mutes',
+  '/alert BTC above 100000 — one-time price level',
+  '/unalert l3 — remove a level',
+  '/hot on|off — also scan the 30 most traded coins',
+  '/mute BTC 2 — silence a coin for N hours',
+  '/pnl — paper positions · /callers — caller scorecard',
+  'Forward old calls from any channel to score that caller.',
+].join('\n');
+
+export function createHandler({ desk, prices, scorecard = null, alerts = null, market = null, telegram = null, getOwner, setOwner, demoChannelId = null, alertChannelId = null, log = console, batchMs = 2500 }) {
   const parse = (text) => {
     const known = prices.coins();
     return parseSignal(text, known.size ? { known } : undefined);
@@ -100,17 +119,87 @@ export function createHandler({ desk, prices, scorecard = null, telegram = null,
     }
   }
 
+  // Every alert goes to the glasses queue and out to Telegram: the public
+  // alert channel if one is set, otherwise the owner's DM.
+  async function onAlert(a) {
+    desk.addSignal({ coin: a.coin, side: null, entry: null, sl: null, tp: [], alert: a }, { source: 'TapeSight', chatId: 'alert', messageId: a.id, text: a.title, ttlMs: ALERT_TTL_MS });
+    if (!telegram) return;
+    const to = alertChannelId || getOwner();
+    if (!to) return;
+    try { await telegram.send(to, alertText(a)); } catch (err) { log.error('alert post failed:', err.message); }
+  }
+
+  function listText() {
+    const st = alerts.state();
+    const lines = [`Watching: ${st.watch.join(', ') || 'nothing'}`];
+    lines.push(`Hot layer: ${st.hot ? `on (${st.hotCoins.length} more coins)` : 'off'}`);
+    lines.push(st.levels.length ? `Levels:\n${st.levels.map((l) => `  ${l.id}: ${l.coin} ${l.dir} ${l.px}`).join('\n')}` : 'Levels: none');
+    if (st.muted.length) lines.push(`Muted: ${st.muted.map((m) => `${m.coin} until ${new Date(m.until).toISOString().slice(11, 16)} UTC`).join(', ')}`);
+    return lines.join('\n');
+  }
+
+  function alertCommand(cmd, args) {
+    if (cmd === '/watch') {
+      if (!args.length) return 'Usage: /watch BTC ETH';
+      const out = args.map((c) => { try { return `+${alerts.watch(c)}`; } catch (err) { return err.message; } });
+      return `${out.join(' · ')}\n\n${listText()}`;
+    }
+    if (cmd === '/unwatch') {
+      if (!args.length) return 'Usage: /unwatch ETH';
+      return `${args.map((c) => alerts.unwatch(c) ? `-${c.toUpperCase()}` : `${c} was not watched`).join(' · ')}\n\n${listText()}`;
+    }
+    if (cmd === '/list' || cmd === '/watchlist') return listText();
+    if (cmd === '/alert') {
+      const [coin, dir, raw] = args;
+      const px = Number(String(raw ?? '').replace(/,/g, '').replace(/k$/i, '000'));
+      if (!coin || !dir || !raw) return 'Usage: /alert BTC above 100000';
+      try { const lv = alerts.addLevel(coin, dir.toLowerCase(), px); return `Set ${lv.id}: ${lv.coin} ${lv.dir} ${lv.px}. Fires once.`; } catch (err) { return err.message; }
+    }
+    if (cmd === '/unalert') return alerts.removeLevel(args[0]) ? `Removed ${args[0]}.` : 'No such level. /list shows ids.';
+    if (cmd === '/hot') {
+      const on = alerts.setHot(args[0] !== 'off');
+      return on ? `Hot layer on: also scanning the 30 most traded coins (bigger moves only).` : 'Hot layer off.';
+    }
+    if (cmd === '/mute') {
+      const coin = alerts.resolve(args[0]);
+      if (!coin) return 'Usage: /mute BTC 2';
+      const hours = Math.min(48, Math.max(0.25, Number(args[1]) || 1));
+      alerts.mute(coin, hours * 3_600_000);
+      return `${coin} muted for ${hours}h.`;
+    }
+    return null;
+  }
+
   async function onCommand({ chatId, text }) {
     if (!telegram) return;
-    const cmd = text.split(/[\s@]/)[0];
+    const [head, ...args] = text.trim().split(/\s+/);
+    const cmd = head.split('@')[0].toLowerCase();
     if (cmd === '/start') {
       if (!getOwner()) setOwner(chatId);
       if (getOwner() !== chatId) return telegram.send(chatId, 'This desk is already paired with another account.');
-      return telegram.send(chatId, 'Paired. Calls from your channel show up on your G2. Fill and close receipts land here.\nForward old calls from any channel to score that caller.\n/pnl summary · /callers scorecard');
+      return telegram.send(chatId, `Paired. Alerts show up on your G2; paper fills and closes land here.\n\n${HELP}`);
     }
     if (getOwner() !== chatId) return;
+    if (cmd === '/help') return telegram.send(chatId, HELP);
     if (cmd === '/pnl' || cmd === '/positions') return telegram.send(chatId, summaryText(desk.state()));
     if (cmd === '/callers' && scorecard) return telegram.send(chatId, callersText(scorecard.all()));
+    if (alerts) {
+      const reply = alertCommand(cmd, args);
+      if (reply) return telegram.send(chatId, reply);
+    }
+  }
+
+  // A real alert built from live data, marked as a demo, for testing the flow.
+  let demoAlertSeq = 0;
+  function demoAlert(coin = 'BTC') {
+    const c = prices.price(coin) > 0 ? coin : 'BTC';
+    const px = prices.price(c);
+    if (!(px > 0)) throw new Error('no live prices yet');
+    const ctx = market?.ctx(c);
+    const day = ctx?.prevDayPx ? ((px - ctx.prevDayPx) / ctx.prevDayPx) * 100 : 0;
+    const a = { id: `demo${++demoAlertSeq}`, kind: 'move', coin: c, tier: 'watch', px, dir: -1, at: Date.now(), title: `${c} -1.8% in 5m (demo)`, detail: `now ${fmtPx(px)} · 24h ${day >= 0 ? '+' : ''}${day.toFixed(1)}%` };
+    onAlert(a);
+    return a;
   }
 
   let demoSeq = 1_000_000;
@@ -147,10 +236,14 @@ export function createHandler({ desk, prices, scorecard = null, telegram = null,
         return json(res, 200, { ...stateView(), feeds: { prices: prices.status(), telegram: telegram ? telegram.status() : null, paired: Boolean(getOwner()) } });
       }
       if (req.method === 'POST' && url.pathname === '/api/act') {
-        const { type, id, mult } = await readBody(req);
+        const { type, id, mult, side } = await readBody(req);
         let out;
-        if (type === 'copy') out = desk.copy(id, [0.5, 1, 2].includes(mult) ? mult : 1);
+        if (type === 'copy') out = desk.copy(id, [0.5, 1, 2].includes(mult) ? mult : 1, side === 'long' || side === 'short' ? side : null);
         else if (type === 'skip') out = desk.skip(id);
+        else if (type === 'mute') {
+          out = desk.skip(id);
+          alerts?.mute(out.coin, 3_600_000);
+        }
         else if (type === 'close') out = desk.close(id);
         else return json(res, 400, { error: 'unknown action' });
         return json(res, 200, { ok: true, result: out });
@@ -168,6 +261,30 @@ export function createHandler({ desk, prices, scorecard = null, telegram = null,
         const recs = (await Promise.all(calls.map((c, i) => replay({ source, messageId: `paste:${c.at}:${i}`, at: Date.parse(c.at), text: String(c.text ?? '') })))).filter(Boolean);
         return json(res, 200, { replayed: recs.length, lines: recs.map(replayLine), score: scoreLine(scorecard.stats(source)) });
       }
+      if (req.method === 'POST' && url.pathname === '/api/demo/alert') {
+        const { coin } = await readBody(req);
+        return json(res, 200, { alert: demoAlert(coin) });
+      }
+      if (alerts && req.method === 'GET' && url.pathname === '/api/alerts') {
+        const coins = market ? market.all().map((c) => ({ coin: c.coin, volUsd: c.volUsd })) : [];
+        return json(res, 200, { ...alerts.state(), coins });
+      }
+      if (alerts && req.method === 'POST' && url.pathname === '/api/watch') {
+        const { coin, on } = await readBody(req);
+        const done = on === false ? alerts.unwatch(coin) : alerts.watch(coin);
+        return json(res, 200, { ok: true, coin: done, ...alerts.state() });
+      }
+      if (alerts && req.method === 'POST' && url.pathname === '/api/hot') {
+        const { on } = await readBody(req);
+        alerts.setHot(on);
+        return json(res, 200, { ok: true, ...alerts.state() });
+      }
+      if (alerts && req.method === 'POST' && url.pathname === '/api/levels') {
+        const { coin, dir, px, removeId } = await readBody(req);
+        if (removeId) alerts.removeLevel(removeId);
+        else alerts.addLevel(coin, dir, Number(px));
+        return json(res, 200, { ok: true, ...alerts.state() });
+      }
       if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { ok: true });
       return json(res, 404, { error: 'not found' });
     } catch (err) {
@@ -175,15 +292,19 @@ export function createHandler({ desk, prices, scorecard = null, telegram = null,
     }
   }
 
-  // Desk state plus the track record of whoever sent the call on screen.
+  // Desk state plus context for what is on screen: market numbers for an
+  // alert, the caller's track record for a call.
   function stateView() {
     const s = desk.state();
-    if (!scorecard) return s;
     const withLine = (st) => ({ ...st, line: scoreLine(st) });
-    if (s.pending) s.pending.caller = withLine(scorecard.stats(s.pending.source));
-    s.callers = scorecard.all().slice(0, 5).map(withLine);
+    if (s.pending?.alert && market) {
+      const c = market.ctx(s.pending.coin);
+      if (c) s.pending.ctx = { funding: c.funding, oiUsd: c.oiUsd, prevDayPx: c.prevDayPx };
+    } else if (s.pending && scorecard) s.pending.caller = withLine(scorecard.stats(s.pending.source));
+    if (scorecard) s.callers = scorecard.all().slice(0, 5).map(withLine);
+    if (alerts) s.watch = alerts.state();
     return s;
   }
 
-  return { handle, ingest, onCommand, onForward, replay, notify, demoSignal, stateView };
+  return { handle, ingest, onCommand, onForward, onAlert, replay, notify, demoSignal, demoAlert, stateView };
 }

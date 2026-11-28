@@ -96,3 +96,21 @@ test('copy is refused when there is no live price', () => {
   const id = desk.addSignal(sig(), { source: 'A', messageId: 1 }).id;
   assert.throws(() => desk.copy(id, 1), /no live price/);
 });
+
+test('an alert has no side: the trader picks one and gets a default stop and target', () => {
+  const { desk } = deskAt(100000);
+  const alert = { coin: 'BTC', side: null, entry: null, sl: null, tp: [], alert: { kind: 'move', title: 'BTC -2.0% in 5m' } };
+  const id = desk.addSignal(alert, { source: 'TapeSight', messageId: 'a1', chatId: 'alert', ttlMs: 60_000 }).id;
+  assert.throws(() => desk.copy(id, 1), /pick long or short/);
+  const p = desk.copy(id, 1, 'short');
+  assert.equal(p.side, 'short');
+  assert.ok(Math.abs(p.sl - 101500) < 1e-6);
+  assert.ok(Math.abs(p.tp - 97000) < 1e-6);
+});
+
+test('an alert expires on its own shorter TTL', () => {
+  const { desk, tick } = deskAt(100000);
+  desk.addSignal({ coin: 'BTC', side: null, entry: null, sl: null, tp: [], alert: {} }, { source: 'T', messageId: 'a2', chatId: 'alert', ttlMs: 60_000 });
+  tick(61_000);
+  assert.equal(desk.state().pending, null);
+});
