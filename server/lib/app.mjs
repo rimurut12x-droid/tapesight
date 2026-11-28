@@ -150,7 +150,11 @@ export function createHandler({ desk, prices, scorecard = null, alerts = null, m
 
   function listText() {
     const st = alerts.state();
-    const lines = [`Watching: ${st.watch.join(', ') || 'nothing'}`];
+    // Each coin shows its own move threshold once its volatility is known.
+    const th = st.thresholds ?? {};
+    const coins = st.watch.map((c) => (th[c] != null ? `${c} ±${th[c]}%` : c));
+    const lines = [`Watching: ${coins.join(', ') || 'nothing'}`];
+    if (Object.values(th).some((v) => v != null)) lines.push('(±x% = move in 5m that fires an alert: a top-1% move for that coin over 15 days)');
     lines.push(`Hot layer: ${st.hot ? `on (${st.hotCoins.length} more coins)` : 'off'}`);
     lines.push(st.levels.length ? `Levels:\n${st.levels.map((l) => `  ${l.id}: ${l.coin} ${l.dir} ${fmtPx(l.px)}`).join('\n')}` : 'Levels: none');
     if (st.muted.length) lines.push(`Muted: ${st.muted.map((m) => `${m.coin} until ${new Date(m.until).toISOString().slice(11, 16)} UTC`).join(', ')}`);

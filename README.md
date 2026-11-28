@@ -83,9 +83,19 @@ Trade-call channels are everywhere, and most never show a track record. Forward 
 
 ## Alert rules
 
+**Sharp moves are measured against each coin's own volatility.** A fixed 1.5% is huge for BTC and routine for a small cap, so it either spams or misses. TapeSight computes every watched coin's 99th percentile 5-minute move over the last 15 days of Hyperliquid candles, refreshed every 6 hours. An alert therefore means "a top-1% move for this coin". `/list` shows each coin's threshold.
+
+| Coin | Fires at (5m), from 15d of candles on Nov 28 |
+|---|---|
+| BTC | ±0.95% |
+| SOL | ±1.15% |
+| ETH | ±1.25% |
+| HYPE | ±1.3% |
+| ZEC | ±1.85% |
+
 | Alert | Watchlist | Hot layer | Cooldown |
 |---|---|---|---|
-| Sharp move | ≥1.5% in 5m | ≥3% in 5m | 15 min |
+| Sharp move | the coin's top-1% 5m move (0.5–6%; 1.5% until computed) | 1.25× that (3% until computed) | 15 min |
 | Extreme funding | ≥0.08%/8h | ≥0.24%/8h | 4 h |
 | Open interest jump | ≥+8% in 15m | ≥+15% in 15m | 30 min |
 | Price level | crosses your level, fires once | | |
@@ -116,6 +126,7 @@ Hyperliquid public API ──► desk (Node, zero dependencies) ◄──► Tel
 
 - `server/lib/alerts.mjs`: the alert engine, tape read, and funding read.
 - `server/lib/history.mjs`: similar-move history from 5m candles.
+- `server/lib/volatility.mjs`: per-coin move thresholds (top-1% 5m move over 15 days).
 - `server/lib/market.mjs`, `prices.mjs`: Hyperliquid market data.
 - `server/lib/desk.mjs`: the paper desk.
 - `server/lib/scorecard.mjs`: caller scorecard replays.
@@ -139,7 +150,7 @@ npx evenhub-simulator http://localhost:5180   # or scan a QR with: npx evenhub q
 Send `/start` to your bot to pair. To see alerts fire quickly on small real moves while testing, start the desk with `ALERT_MOVE_PCT=0.3 npm run desk`. The phone page also has a **Send a demo alert** button. A demo alert is clearly labelled as a demo: its move is synthetic, while its history and funding are real.
 
 ```bash
-npm test                    # 68 tests: alerts, tape read, history, desk, scorecard, glasses view
+npm test                    # 72 tests: alerts, tape read, history, desk, scorecard, glasses view
 ```
 
 ## What existed before the hackathon (Nov 23, 2026)

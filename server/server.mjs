@@ -8,6 +8,7 @@ import { createScorecard, hyperliquidCandles } from './lib/scorecard.mjs';
 import { createMarket } from './lib/market.mjs';
 import { createAlerts, RULES } from './lib/alerts.mjs';
 import { createHistory } from './lib/history.mjs';
+import { createVolatility } from './lib/volatility.mjs';
 
 const PORT = Number(process.env.PORT || 8790);
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
@@ -49,6 +50,8 @@ const alerts = createAlerts({
   price: prices.price,
   market,
   rules: ALERT_RULES,
+  // Per-coin thresholds unless a fixed demo threshold was asked for.
+  volatility: MOVE_PCT > 0 ? null : createVolatility({ candles: hyperliquidCandles() }),
   initial: existsSync(ALERTS_FILE) ? JSON.parse(readFileSync(ALERTS_FILE, 'utf8')) : {},
   onChange: (st) => writeFileSync(ALERTS_FILE, JSON.stringify(st)),
   onAlert: (a) => handler?.onAlert(a),

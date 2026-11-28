@@ -42,7 +42,17 @@ export function fundingRead(hourly) {
   return `Funding ${per8h >= 0 ? '+' : ''}${per8h.toFixed(4)}%/8h · ${who}${crowded}`;
 }
 
-export function createAlerts({ now = Date.now, price, market, rules = RULES, onAlert = () => {}, onChange = () => {}, initial = {} } = {}) {
+// The hot layer asks for a bit more than a coin's own top-1% move.
+export const HOT_VOL_MULT = 1.25;
+
+export function createAlerts({ now = Date.now, price, market, rules = RULES, volatility = null, onAlert = () => {}, onChange = () => {}, initial = {} } = {}) {
+  // Move threshold for a coin: its own volatility when known, else the fixed rule.
+  const moveThreshold = (coin, tier) => {
+    const v = volatility?.get(coin);
+    if (v == null) return { pct: rules[tier].movePct, adaptive: false };
+    return { pct: tier === 'hot' ? v * HOT_VOL_MULT : v, adaptive: true };
+  };
+
   const watch = new Set(initial.watch ?? DEFAULT_WATCH);
   let hot = Boolean(initial.hot);
   let levels = [...(initial.levels ?? [])];
@@ -94,6 +104,8 @@ export function createAlerts({ now = Date.now, price, market, rules = RULES, onA
       const px = price(coin);
       if (!(px > 0)) continue;
       const rule = rules[tier];
+      // Asked every tick so a coin's threshold is computed as soon as it is watched.
+      const thr = moveThreshold(coin, tier);
       const ctx = market.ctx(coin);
       push(pxHist, coin, px, t);
       if (ctx) push(oiHist, coin, ctx.oiUsd, t);
@@ -103,11 +115,11 @@ export function createAlerts({ now = Date.now, price, market, rules = RULES, onA
       const old = ago(pxHist, coin, rule.moveWindowMs, t);
       if (old) {
         const pct = ((px - old) / old) * 100;
-        if (Math.abs(pct) >= rule.movePct) {
+        if (Math.abs(pct) >= thr.pct) {
           const oiOld = ago(oiHist, coin, rule.moveWindowMs, t);
           const oiPct = ctx && oiOld ? ((ctx.oiUsd - oiOld) / oiOld) * 100 : null;
           fired.push(fire('move', coin, {
-            tier, px, dir: Math.sign(pct), movePct: pct, windowMin: rule.moveWindowMs / MIN,
+            tier, px, dir: Math.sign(pct), movePct: pct, windowMin: rule.moveWindowMs / MIN, thresholdPct: thr.pct, adaptive: thr.adaptive,
             title: `${coin} ${fmtPct(pct)} in ${rule.moveWindowMs / MIN}m`, detail: `Now ${fmtPx(px)}${dayTxt}`,
             read: tapeRead(pct, oiPct),
           }));
@@ -189,6 +201,7 @@ export function createAlerts({ now = Date.now, price, market, rules = RULES, onA
       hotCoins: hot ? market.top().filter((c) => !watch.has(c)) : [],
       levels: [...levels],
       muted: [...mutes].filter(([, until]) => until > now()).map(([coin, until]) => ({ coin, until })),
+      thresholds: Object.fromEntries([...watch].map((c) => [c, volatility?.peek?.(c) ?? null])),
     }),
   };
 }
