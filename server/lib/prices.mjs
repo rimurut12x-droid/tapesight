@@ -26,7 +26,7 @@ export function createPriceFeed({ fetchImpl = fetch, intervalMs = 2000, url = HL
 
   return {
     refresh,
-    start() { refresh(); timer = setInterval(refresh, intervalMs); timer.unref?.(); },
+    start() { refresh().catch(() => {}); timer = setInterval(refresh, intervalMs); timer.unref?.(); },
     stop() { clearInterval(timer); },
     price: (coin) => mids.get(coin),
     coins: () => new Set(mids.keys()),
