@@ -79,12 +79,38 @@ export function mountCompanion({ api, onSetApi, onInput }: Opts) {
 
   function paintAlerts(st: AlertsState) {
     if (st.coins?.length) coins = st.coins
-    $('#chips').innerHTML = st.watch.map((c) => `<button class="chip" data-unwatch="${esc(c)}">${esc(c)} ×</button>`).join('') +
-      (st.hot && st.hotCoins.length ? `<span class="dim small"> + ${st.hotCoins.length} hot</span>` : '')
+    const chips = $('#chips')
+    chips.innerHTML = ''
+    for (const c of st.watch) {
+      const btn = document.createElement('button')
+      btn.className = 'chip'
+      btn.textContent = `${c} ×`
+      btn.setAttribute('data-unwatch', c)
+      chips.appendChild(btn)
+    }
+    if (st.hot && st.hotCoins.length) {
+      const span = document.createElement('span')
+      span.className = 'dim small'
+      span.textContent = ` + ${st.hotCoins.length} hot`
+      chips.appendChild(span)
+    }
     $<HTMLInputElement>('#hot').checked = st.hot
-    $('#levels').innerHTML = st.levels.length
-      ? st.levels.map((l) => `<div>${esc(l.coin)} ${esc(l.dir)} ${l.px} <button class="link" data-level="${esc(l.id)}">remove</button></div>`).join('')
-      : 'None set.'
+    const levels = $('#levels')
+    levels.innerHTML = ''
+    if (st.levels.length) {
+      for (const l of st.levels) {
+        const div = document.createElement('div')
+        div.textContent = `${l.coin} ${l.dir} ${l.px} `
+        const btn = document.createElement('button')
+        btn.className = 'link'
+        btn.textContent = 'remove'
+        btn.setAttribute('data-level', l.id)
+        div.appendChild(btn)
+        levels.appendChild(div)
+      }
+    } else {
+      levels.textContent = 'None set.'
+    }
   }
 
   async function loadAlerts() {
