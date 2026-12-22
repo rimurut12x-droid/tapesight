@@ -117,7 +117,7 @@ export function createHandler({ desk, prices, scorecard = null, alerts = null, m
       const recs = (await Promise.all(b.jobs)).sort((x, y) => x.at - y.at);
       const lines = recs.slice(-12).map(replayLine);
       if (recs.length > 12) lines.unshift(`…${recs.length - 12} earlier`);
-      await telegram.send(f.chatId, `📊 Replayed ${recs.length} call(s) from ${f.source}\n${lines.join('\n')}\n\n${f.source}: ${scoreLine(scorecard.stats(f.source))}`);
+      await telegram.send(f.chatId, `📊 Replayed ${recs.length} call(s) from ${f.source}\n${lines.join('\n')}\n\n${f.source}: ${scoreLine(scorecard?.stats(f.source))}`);
     }, batchMs);
     batches.set(f.source, b);
   }
