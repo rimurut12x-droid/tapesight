@@ -226,7 +226,7 @@ export function createHandler({ desk, prices, scorecard = null, alerts = null, m
       title: `${c} -1.8% in 5m (demo)`, detail: `Now ${fmtPx(px)} · 24h ${day >= 0 ? '+' : ''}${day.toFixed(1)}%`,
       read: 'Demo: tape read needs a live move',
     };
-    onAlert(a);
+    void onAlert(a);
     return a;
   }
 
