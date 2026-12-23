@@ -39,7 +39,7 @@ export function createMarket({ fetchImpl = fetch, intervalMs = 30_000, url = HL_
 
   return {
     refresh,
-    start() { refresh(); timer = setInterval(refresh, intervalMs); timer.unref?.(); },
+    start() { refresh().catch(err => console.error('Refresh error:', err)); timer = setInterval(refresh, intervalMs); timer.unref?.(); },
     stop() { clearInterval(timer); },
     ctx: (coin) => ctx.get(coin) ?? null,
     // Most traded coins above a volume floor, for the optional "hot" layer.
