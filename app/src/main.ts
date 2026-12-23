@@ -104,7 +104,7 @@ async function act(type: string, id: string, mult?: number, side?: string) {
   } catch {
     toast('× desk unreachable')
   }
-  poll()
+  void poll()
 }
 
 function handleInput(input: 'up' | 'down' | 'tap' | 'double') {
