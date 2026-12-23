@@ -149,6 +149,7 @@ export function createHandler({ desk, prices, scorecard = null, alerts = null, m
   }
 
   function listText() {
+    if (!alerts) return 'Alerts not configured.';
     const st = alerts.state();
     // Each coin shows its own move threshold once its volatility is known.
     const th = st.thresholds ?? {};
