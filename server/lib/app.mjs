@@ -107,7 +107,7 @@ export function createHandler({ desk, prices, scorecard = null, alerts = null, m
 
   async function onForward(f) {
     if (!telegram || getOwner() !== f.chatId) return;
-    const job = replay(f);
+    const job = await replay(f);
     if (!job) return;
     const b = batches.get(f.source) ?? { jobs: [], timer: null };
     b.jobs.push(job);
