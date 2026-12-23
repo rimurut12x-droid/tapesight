@@ -111,7 +111,7 @@ function handleInput(input: 'up' | 'down' | 'tap' | 'double') {
   const [nextUi, intent] = onInput(desk, ui, input)
   ui = nextUi
   if (intent.kind === 'exit') { bridge.shutDownPageContainer(1); return }
-  if (intent.kind === 'act') { act(intent.type, intent.id, intent.mult, intent.side); return }
+  if (intent.kind === 'act') { void act(intent.type, intent.id, intent.mult, intent.side); return }
   paint()
 }
 
