@@ -104,14 +104,14 @@ async function act(type: string, id: string, mult?: number, side?: string) {
   } catch {
     toast('× desk unreachable')
   }
-  poll()
+  void poll()
 }
 
 function handleInput(input: 'up' | 'down' | 'tap' | 'double') {
   const [nextUi, intent] = onInput(desk, ui, input)
   ui = nextUi
   if (intent.kind === 'exit') { bridge.shutDownPageContainer(1); return }
-  if (intent.kind === 'act') { act(intent.type, intent.id, intent.mult, intent.side); return }
+  if (intent.kind === 'act') { void act(intent.type, intent.id, intent.mult, intent.side); return }
   paint()
 }
 
@@ -131,5 +131,5 @@ bridge.onEvenHubEvent((event) => {
   if (is(OsEventTypeList.CLICK_EVENT)) return handleInput('tap')
 })
 
-poll()
+void poll();
 setInterval(poll, 1000)

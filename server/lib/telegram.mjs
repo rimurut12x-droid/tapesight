@@ -50,7 +50,7 @@ export function createTelegram({ token, fetchImpl = fetch, onChannelPost, onComm
   }
 
   return {
-    start() { running = true; loop(); },
+    start() { running = true; void loop(); },
     stop() { running = false; },
     pollOnce,
     send: (chatId, text) => api('sendMessage', { chat_id: chatId, text, disable_web_page_preview: true }),

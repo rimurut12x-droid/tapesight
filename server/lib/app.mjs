@@ -107,7 +107,7 @@ export function createHandler({ desk, prices, scorecard = null, alerts = null, m
 
   async function onForward(f) {
     if (!telegram || getOwner() !== f.chatId) return;
-    const job = replay(f);
+    const job = await replay(f);
     if (!job) return;
     const b = batches.get(f.source) ?? { jobs: [], timer: null };
     b.jobs.push(job);
@@ -149,6 +149,7 @@ export function createHandler({ desk, prices, scorecard = null, alerts = null, m
   }
 
   function listText() {
+    if (!alerts) return 'Alerts not configured.';
     const st = alerts.state();
     // Each coin shows its own move threshold once its volatility is known.
     const th = st.thresholds ?? {};
@@ -225,7 +226,7 @@ export function createHandler({ desk, prices, scorecard = null, alerts = null, m
       title: `${c} -1.8% in 5m (demo)`, detail: `Now ${fmtPx(px)} · 24h ${day >= 0 ? '+' : ''}${day.toFixed(1)}%`,
       read: 'Demo: tape read needs a live move',
     };
-    onAlert(a);
+    void onAlert(a);
     return a;
   }
 

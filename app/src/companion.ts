@@ -133,7 +133,7 @@ export function mountCompanion({ api, onSetApi, onInput }: Opts) {
     } catch (err) { $('#demo-out').textContent = (err as Error).message }
   })
 
-  loadAlerts()
+  void loadAlerts()
 
   return {
     mirror(view: { head: string; body: string; foot: string }, s: DeskState | null) {

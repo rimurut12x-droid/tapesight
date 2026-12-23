@@ -53,7 +53,7 @@ export function createVolatility({ candles, now = Date.now, days = 15, ttlMs = 6
   // (caller falls back to the fixed rule) while it is computed in the background.
   function get(coin) {
     const hit = cache.get(coin);
-    if (!hit || now() - hit.at > ttlMs) refresh(coin);
+    if (!hit || now() - hit.at > ttlMs) void refresh(coin);
     return hit?.pct ?? null;
   }
 
