@@ -131,5 +131,5 @@ bridge.onEvenHubEvent((event) => {
   if (is(OsEventTypeList.CLICK_EVENT)) return handleInput('tap')
 })
 
-poll()
+void poll();
 setInterval(poll, 1000)
